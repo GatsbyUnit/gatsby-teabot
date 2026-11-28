@@ -20,13 +20,13 @@ the person in the terminal, and keeps a copy of the sheet as it was in the "Away
 sheet. The person gets an email whenever the cluster changed their dates (anyone on the cluster could type their
 cluster ID). People need a cluster ID on the Gatsby Rotas site (People → their entry) to use it.
 
-Installing it needs write access to `/nfs/gcommon/tealist/gsheetsync` (the `gtealist` group: Barry, I-Chun, Maneesh
-and others are in it; Jan is not):
+Installing it needs write access to `/nfs/gcommon/tealist/gsheetsync` (the `gtealist` group) and, for the key's group,
+membership of `gtalks`: I-Chun Lin (`ilin`) is in both; Barry is in `gtealist` only; Jan in `gtalks` only.
 
 ```sh
 cd /nfs/gcommon/tealist/gsheetsync
-cp gsheet_sync.py gsheet_sync.py.2022                # the old version, for the record
-curl -fsSL https://raw.githubusercontent.com/GatsbyUnit/gatsby-teabot/main/cluster/gsheet_sync.py -o gsheet_sync.py
+# writes into the existing file (Kevin's, group-writable), so the old one with its Notion token is gone
+curl -fsSL https://raw.githubusercontent.com/GatsbyUnit/gatsby-teabot/main/cluster/gsheet_sync.py > gsheet_sync.py
 printf %s '<away-dates key from the tea tsar>' > teabot_key
 chgrp gtalks teabot_key && chmod 640 teabot_key      # unit members only (see Permissions)
 python3 gsheet_sync.py --dry-run <your cluster id> /dev/null   # says "No change …" or what it would do
@@ -62,8 +62,8 @@ What is sensitive on the cluster, and how it should be locked (`docs/swc-it.md` 
 
 | What | Now | Should be |
 | --- | --- | --- |
-| `tealist/gsheetsync/gsheet_credentials.json`: a Google service-account key that can edit everyone's away-dates sheet | readable by every cluster user | deleted, and the key revoked in its Google Cloud project, once the new `gsheet_sync.py` is in. The bot's Cron Jobs (`remove_cluster_service_account`) take the account off the sheets. |
-| the Notion token written into the 2022 `gsheet_sync.py` | readable by every cluster user | gone with the old script (the copy `gsheet_sync.py.2022` with `chmod 600`, or deleted); the Notion integration revoked by a Notion workspace owner |
+| `tealist/gsheetsync/gsheet_credentials.json`: a Google service-account key that can edit everyone's away-dates sheet | readable by every cluster user (`hhuang:gtealist 644`) | deleted (any `gtealist` member can: the folder is group-writable; only Kevin or root could `chmod` it), and the key revoked in its Google Cloud project. The bot's Cron Jobs (`remove_cluster_service_account`) take the account off the sheets. |
+| the Notion token written into the 2022 `gsheet_sync.py` | readable by every cluster user | gone once the new script is written over it; the Notion integration revoked by a Notion workspace owner |
 | `tealist/gsheetsync/teabot_key` (new) | – | `chgrp gtalks; chmod 640`: unit members only. It can only merge away dates by cluster ID, and every change is emailed to the person and backed up |
 | `tealist/` away-date history (`away_archive*`, `away_dates*`, `secret/`, `data/`, `derived_files/`, the 2020 lists): names, dates and where people went, 2005–2023 | readable by every cluster user (except `secret/`) | `chmod -R o-rwx` on everything but `awaydate`, `set_paths`, `code/` and `gsheetsync/gsheet_sync.py` (which everyone running awaydate needs) — or archived and removed |
 | `talks/` | `gtalks` only | as is; the mirror writes `0664` files with the folder's group |

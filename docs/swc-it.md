@@ -6,7 +6,7 @@ Written 28 Nov 2026 by Jan Bauer (tea tsar); ask him or the current tea tsar.
 ## Needed
 
 1. **Write access to `/nfs/gcommon/tealist/gsheetsync`** for the tea tsar: add `jbauer` to the `gtealist` group (or,
-   once, someone already in it, e.g. Barry Fong or I-Chun Lin, installs the new `gsheet_sync.py` and its key). Without
+   once, I-Chun Lin, who is in `gtealist` and `gtalks`, installs the new `gsheet_sync.py` and its key). Without
    it, away dates entered with the cluster's `awaydate` tool don't reach the tea bot (since 11 Nov 2026).
 2. **A long-term home for the slides mirror.** `slides_mirror.py` runs hourly from `jbauer`'s crontab on u435d, which
    is fine for now. Before he leaves it should move: a functional account in the `gtalks` group with a crontab on a
@@ -37,5 +37,3 @@ Written 28 Nov 2026 by Jan Bauer (tea tsar); ask him or the current tea tsar.
 8. The folders in `/nfs/gcommon/talks` have no setgid bit, so files people copy in keep their own group and may be
    unreadable to the others; `chmod g+s` on `Research/`, `Tea/`, `MLJC/`, `TNJC/` fixes that (the mirror sets the
    group on its own files anyway).
-9. `/nfs/gcommon/talks/2026_11_23_Anish.pdf` sits at the top level (`jbauer:jbauer`); it belongs in `Research/` or
-   `Tea/` as `2026-11-23_Anish.pdf` (Jan moves it).
