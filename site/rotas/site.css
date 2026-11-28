@@ -359,6 +359,7 @@ details.past-year[open] > summary::before { transform: rotate(90deg); }
 }
 .slot-when { display: flex; flex-direction: column; font-family: var(--font-ui); line-height: 1.3; padding-top: .05rem; }
 .when-day { font-size: .78rem; color: var(--muted); }
+.when-year { font-weight: 650; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .when-date { font-size: 1rem; font-weight: 650; }
 .when-time { font-size: .85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .slot-head { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }

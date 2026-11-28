@@ -357,6 +357,8 @@ const F = {
 };
 const dayKey = (d) => F.key.format(d).split('/').reverse().join('-'); // YYYY-MM-DD in London
 const todayKey = () => dayKey(new Date());
+// the year of a date outside this year (lists only show day and month): '' this year
+const otherYear = (d) => { const y = dayKey(d).slice(0, 4); return y === todayKey().slice(0, 4) ? '' : y; };
 function mondayOf(key) {
   const d = new Date(key + 'T12:00:00Z');
   d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
@@ -563,15 +565,17 @@ function slotPeople(s, d) {
   return parts.map((p) => `<span class="who">${p}</span>`).join('');
 }
 
+const yearTag = (d) => { const y = otherYear(d); return y ? ` <span class="when-year">${y}</span>` : ''; };
+
 function slotWhen(s) {
   if (s.allDay) {
     const endDate = s.end && s.end !== s.start ? new Date(s.end.slice(0, 10) + 'T00:00:00') : null;
     const sameMonth = endDate && endDate.getMonth() === s.startDate.getMonth();
     const range = !endDate ? F.date.format(s.startDate)
       : sameMonth ? `${s.startDate.getDate()}–${F.date.format(endDate)}` : `${F.date.format(s.startDate)} – ${F.date.format(endDate)}`;
-    return `<span class="when-day">Week</span><span class="when-date">${range}</span>`;
+    return `<span class="when-day">Week${yearTag(s.startDate)}</span><span class="when-date">${range}</span>`;
   }
-  return `<span class="when-day">${F.day.format(s.startDate)}</span><span class="when-date">${F.date.format(s.startDate)}</span><span class="when-time">${F.time.format(s.startDate)}</span>`;
+  return `<span class="when-day">${F.day.format(s.startDate)}${yearTag(s.startDate)}</span><span class="when-date">${F.date.format(s.startDate)}</span><span class="when-time">${F.time.format(s.startDate)}</span>`;
 }
 
 const hooks = {}; // filled by edit.js for tsars
@@ -761,7 +765,7 @@ function nextUpView(el, d) {
     return `<li class="tl-item is-${when} t-${TYPES[s.type].cls}${files.length ? ' has-slides' : ''}">
       <span class="tl-dot" aria-hidden="true"></span>
       <a class="tl-link" href="${slotHref(s.id)}">
-        <span class="tl-date">${F.day.format(s.startDate)} ${F.date.format(s.startDate)}</span>
+        <span class="tl-date">${F.day.format(s.startDate)} ${F.date.format(s.startDate)}${otherYear(s.startDate) ? ' ' + otherYear(s.startDate) : ''}</span>
         <span class="tl-kind"><span class="emoji" aria-hidden="true">${TYPE_EMOJI[s.csnjc ? 'CSNJC' : s.type] || ''}</span>${esc(TYPES[s.type].label)}</span>
         <span class="tl-who">${who || '&nbsp;'}</span>
         <span class="tl-title">${s.cleanTitle ? esc(s.cleanTitle) : `<span class="tba">${when === 'past' ? 'No title recorded' : 'Title to be announced'}</span>`}</span>
