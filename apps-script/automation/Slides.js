@@ -379,7 +379,7 @@ function slides_ask(row, person, ctx){
   var link = slides_page_link(person.id, row.id, ctx);
   var what = {'Research Talk': 'research talk', 'Tea Talk': 'tea talk'}[row.type] || 'talk';
   var blocks = [
-    'Thank you for your ' + what + ' today! If you are happy to share your slides with the Unit, either',
+    'Thank you for your ' + what + ' today! If you are happy to share your slides with the Unit (**PDF only**, please), either',
     {items: ['**reply to this email** with the PDF attached (up to about ' + SLIDES.mail_mb + ' MB), or',
              '**upload the PDF on your tea page**, any size: [Upload my slides](' + link + ')']},
     'Members see them under your talk on the Gatsby Rotas site (sign-in only), and they are copied to the cluster (/nfs/gcommon/talks/' + SLIDES.dirs[row.type] + '). You can replace or remove them on your tea page at any time.'
@@ -562,7 +562,7 @@ function slides_message(msg, reqs, ctx){
             {link: 'Upload my slides', url: upload}]);
     return 'link instead of a file (too big?), from ' + person.name;
   }
-  answer(['The tea bot keeps slides as PDF, and your reply had ' + c.names.join(', ') + '. Please reply with a PDF (PowerPoint, Keynote: File → Export → PDF), or upload it on your tea page:',
+  answer(['The tea bot takes slides as **PDF only**, and your reply had ' + c.names.join(', ') + '. Please reply with a PDF (PowerPoint, Keynote: File → Export → PDF), or upload it on your tea page:',
           {link: 'Upload my slides', url: upload}]);
   return 'not a PDF (' + c.names.join(', ') + '), from ' + person.name;
 }
