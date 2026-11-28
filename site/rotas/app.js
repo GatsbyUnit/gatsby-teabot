@@ -105,7 +105,7 @@ const track = (...a) => window.GatsbyTelemetry?.call(...a);
 async function api(fn, ...args) {
   for (let attempt = 1; ; attempt++) {
     const stop = READS.has(fn) ? new AbortController() : null;
-    const timer = stop && setTimeout(() => stop.abort(), READ_PATIENCE_MS);
+    const timer = stop && setTimeout(() => stop.abort(), fn === 'api_site_talks' ? 60e3 : READ_PATIENCE_MS);   // the whole history takes longer when not cached
     const t0 = performance.now();
     let answered = false;
     try {

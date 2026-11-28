@@ -174,6 +174,7 @@ function store_get(id, constants){
 
 function store_patch(id, payload, constants){
   var f = store_find(id, constants);
+  f.s.queries = {};
   var row = f.tab.rows[f.i], touched = [f.tab.col['edited']];
   store_cells(f.tab, payload.properties, row, f.s, touched);
   if ('archived' in payload || 'in_trash' in payload){
@@ -187,6 +188,7 @@ function store_patch(id, payload, constants){
 
 function store_create(payload, constants, id){
   var s = store_load(constants);
+  s.queries = {};
   var tab = store_tab(s, store_tab_of(payload.parent.database_id, constants));
   var row = tab.header.map(function(){ return ''; });
   var now = new Date().toISOString();
@@ -217,6 +219,7 @@ function store_database(db_id, constants){
 // a new property (Setup.js adds "Guest speaker" this way)
 function store_alter(db_id, payload, constants){
   var s = store_load(constants);
+  s.queries = {};
   var name = store_tab_of(db_id, constants);
   var tab = store_tab(s, name), props = s.schema[name].properties;
   Object.keys(payload.properties || {}).forEach(function(k){
@@ -242,22 +245,30 @@ function store_save_schema(s){
   stab.getRange(1, 1, rows.length, 3).setNumberFormat('@').setValues(rows);
 }
 
+// A query is filtered and sorted once per run and its pages then handed out 100 at a time (Notion's page size): a
+// query of thousands of rows used to be filtered and sorted again for every page of 100 (minutes for the whole
+// history). Any write forgets the answers (store_patch, store_create, store_alter).
 function store_query(db_id, body, constants){
   var s = store_load(constants);
-  var tab = store_tab(s, store_tab_of(db_id, constants));
-  var pages = [];
-  tab.rows.forEach(function(r, i){
-    if (!r[0] || r[tab.col['archived']] === 'TRUE') return;
-    var page = store_page_at(s, tab, i);
-    if (store_match(page, body.filter)) pages.push(page);
-  });
-  (body.sorts || []).slice().reverse().forEach(function(sort){
-    var dir = sort.direction === 'descending' ? -1 : 1;
-    pages.sort(function(a, b){
-      var x = store_sort_key(a, sort), y = store_sort_key(b, sort);
-      return x < y ? -dir : x > y ? dir : 0;
+  var key = JSON.stringify([db_id, body.filter || null, body.sorts || null]);
+  s.queries = s.queries || {};
+  var pages = s.queries[key];
+  if (!pages){
+    var tab = store_tab(s, store_tab_of(db_id, constants));
+    pages = [];
+    tab.rows.forEach(function(r, i){
+      if (!r[0] || r[tab.col['archived']] === 'TRUE') return;
+      var page = store_page_at(s, tab, i);
+      if (store_match(page, body.filter)) pages.push(page);
     });
-  });
+    (body.sorts || []).slice().reverse().forEach(function(sort){
+      var dir = sort.direction === 'descending' ? -1 : 1;
+      var keyed = pages.map(function(p, i){ return {p: p, k: store_sort_key(p, sort), i: i}; });
+      keyed.sort(function(a, b){ return a.k < b.k ? -dir : a.k > b.k ? dir : a.i - b.i; });   // stable, as before
+      pages = keyed.map(function(x){ return x.p; });
+    });
+    s.queries[key] = pages;
+  }
   var from = Number(body.start_cursor || 0), size = Math.min(Number(body.page_size || 100), 100);
   var more = from + size < pages.length;
   return {object: 'list', results: pages.slice(from, from + size), has_more: more, next_cursor: more ? String(from + size) : null};

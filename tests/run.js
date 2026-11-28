@@ -561,7 +561,7 @@ t('site: every write drops the site copy of the data, reads keep it', () => {
     assert.deepStrictEqual(removed, []);
     REAL.notion_request('patch', 'pages/x', {}, {});
     REAL.notion_request('post', 'pages', {}, {});
-    assert.deepStrictEqual(removed, ['site:data', 'site:talks', 'site:data', 'site:talks']);
+    assert.deepStrictEqual(removed, ['site:data', 'site:data']);
   } finally { store_request = saved[0]; CacheService = saved[1]; }
 });
 t('site: a rota tsar can only tick their own rota on people, and only edit their own slots', () => {
@@ -819,6 +819,14 @@ t('store: queries answered from the sheet, in Notion\\'s format (filters, sorts,
     assert.deepStrictEqual(ids(null, [{property: 'Date', direction: 'descending'}]), ['2', '1', '3']);
     var last = notion_request('post', 'databases/' + STORE_DBS.notion_talk_db_id + '/query', {filter: {property: 'Type', select: {equals: 'TNJC'}}, sorts: [{property: 'Date', direction: 'descending'}], page_size: 1}, c);
     assert.strictEqual(last.results.length, 1); assert.strictEqual(last.has_more, true);
+    // pages of one query come from one filtering; a write makes the next query look again
+    var q = {filter: {property: 'Type', select: {equals: 'TNJC'}}, sorts: [{property: 'Date', direction: 'descending'}], page_size: 1};
+    var p1 = notion_request('post', 'databases/' + STORE_DBS.notion_talk_db_id + '/query', q, c);
+    var p2 = notion_request('post', 'databases/' + STORE_DBS.notion_talk_db_id + '/query', Object.assign({start_cursor: p1.next_cursor}, q), c);
+    assert.notStrictEqual(normalise_id(p1.results[0].id), normalise_id(p2.results[0].id));
+    assert.ok(Object.keys(store_cache.queries).length >= 1);
+    notion_patch_page('22222222222222222222222222222222', {'Title': {title: [{text: {content: 'Spikes'}}]}}, c);
+    assert.deepStrictEqual(store_cache.queries, {});
     var row = to_row(notion_get_page('22222222222222222222222222222222', c));
     assert.deepStrictEqual([row.title, row.type, row.presenter_ids[0], row.start.toISOString()], ['Spikes', 'TNJC', 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', '2026-11-17T13:30:00.000Z']);
     assert.deepStrictEqual(st.calls, []);
@@ -885,7 +893,7 @@ t('store: the Cron Jobs get Notion-like answers from the sheet, and their change
     assert.strictEqual(body.results[0].properties.Title.title.length >= 0, true);
     var patched = store_fetch('https://api.notion.com/v1/pages/22222222-2222-2222-2222-222222222222', {method: 'patch', payload: JSON.stringify({properties: {CSNJC: {checkbox: true}}})});
     assert.strictEqual(patched.getResponseCode(), 200);
-    assert.deepStrictEqual(removed, ['site:data', 'site:talks']);
+    assert.deepStrictEqual(removed, ['site:data']);
     store_cache = null;
     assert.strictEqual(notion_get_page('22222222222222222222222222222222', get_global_constants()).properties.CSNJC.checkbox, true);
     assert.strictEqual(store_fetch('https://api.notion.com/v1/pages/99999999999999999999999999999999', {method: 'get'}).getResponseCode(), 500);

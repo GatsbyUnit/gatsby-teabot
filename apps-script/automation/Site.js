@@ -211,11 +211,12 @@ function site_forget(what){
 // it to be read; every change the bot writes drops it (notion_request).
 function site_refresh(constants){
   try { site_data(constants, true); } catch (err) { Logger.log('Could not refresh the site data: ' + err); }
+  try { site_talks(constants, true); } catch (err) { Logger.log('Could not refresh the past talks: ' + err); }
   try { site_photos_watch(); } catch (err) { Logger.log('Could not check the photos folder: ' + err); }
 }
 
 function site_stale(){
-  try { var c = CacheService.getScriptCache(); c.remove('site:data'); c.remove('site:talks'); } catch (err) { /* it expires anyway */ }
+  try { CacheService.getScriptCache().remove('site:data'); } catch (err) { /* it expires anyway */ }
 }
 
 // ---- the pages ----
@@ -600,14 +601,19 @@ const SITE_TALK_TYPES = ['Research Talk', 'Tea Talk', 'External Seminar', 'Leavi
 function api_site_talks(key, token){
   var constants = get_global_constants();
   if (!site_visitor(key, token, constants)) return null;
-  var hit = cache_get_big('site:talks');
+  return site_talks(constants);
+}
+
+// kept six hours (the hourly sync rebuilds it, so visitors don't wait); an edit on the site drops it
+function site_talks(constants, fresh){
+  var hit = fresh ? null : cache_get_big('site:talks');
   if (hit) return hit;
   var before = fmt_iso_date(add_days(start_of_today(), -SITE.history_days));
   var out = notion_query(constants['notion_talk_db_id'], {property: 'Date', date: {before: before}}, [{property: 'Date', direction: 'descending'}], constants)
     .map(site_slot)
     .filter(function(s){ return s.start && SITE_TALK_TYPES.indexOf(s.type) >= 0 && !is_cancelled_title(s.title) && !site_placeholder(s); })
     .map(function(s){ return {id: s.id, type: s.type, title: s.title, start: s.start, presenter: s.presenter, tea: s.tea, guest: s.guest, csnjc: s.csnjc, d: s.description ? 1 : 0}; });
-  cache_put_big('site:talks', out, 6 * 3600);
+  cache_put_big('site:talks', out, 6 * 3600);   // the most CacheService keeps; the hourly sync puts it back before then
   return out;
 }
 
