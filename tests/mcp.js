@@ -34,9 +34,15 @@ const fake = http.createServer((req, res) => {
       else if (fn === 'api_change_email' || fn === 'api_leave' || fn === 'api_swap' || fn === 'api_take_over') result = 'done ' + fn;
       else { ok = false; error = 'Exception: Only the tsars can change this.'; }
     } else if (args[0] === 'tok' || args[1] === 'tok') {
-      if (fn === 'api_site_bundle') result = { pages, data: { schedule, people, rota_rules: [], options: { rules: {} } }, me: { person: 'a'.repeat(32), slots: ['TNJC'], people: ['TNJC', 'CSNJC'], pages: true } };
+      if (fn === 'api_site_bundle') result = { pages, data: { schedule, people, rota_rules: [], options: { rules: {} } }, me: { person: 'a'.repeat(32), slots: ['TNJC'], people: ['TNJC', 'CSNJC'], pages: true },
+        slides: [{ id: 'F1', dir: 'TNJC', type: 'TNJC', date: DAY, who: '', name: DAY + '_Lena_Weber.pdf', slot: '1'.repeat(32), size: 20 },
+                 { id: 'F2', dir: 'Research', type: 'Research Talk', date: '2023-03-13', who: 'Samo', name: '2023-03-13_Samo.pdf', slot: '', size: 20 }] };
       else if (fn === 'api_site_save_slot') result = { ...args[1], id: args[1].id || '9'.repeat(32), start: args[1].start + ':00+00:00' };
       else if (fn === 'api_site_save_person') result = args[1];
+      else if (fn === 'api_site_slides') { const pdf = Buffer.from('%PDF-1.4 test slides'); const off = args[3]; result = { name: 'x.pdf', size: pdf.length, offset: off, data: pdf.subarray(off, off + 8).toString('base64') }; }
+      else if (fn === 'api_slides_start') result = { code: 'u'.repeat(32), chunk: 4, name: 'n.pdf' };
+      else if (fn === 'api_slides_chunk') result = args[2] + Buffer.from(args[3], 'base64').length >= 12 ? { done: true, message: 'Saved as n.pdf.' } : { got: args[2] + 4 };
+      else if (fn === 'api_site_set_cluster_ids') result = { set: args[1], skipped: [] };
       else if (fn === 'api_site_set_rota') result = args[2].concat(args[3]).map((id) => ({ ...people.find((p) => p.id === id) }));
       else if (fn === 'api_state') result = { name: 'Lena Weber', duties: [], people: [{}], badge: {} };
       else { ok = false; error = 'Exception: Only the TNJC tsar can do that.'; }
@@ -111,6 +117,28 @@ fake.listen(0, '127.0.0.1', async () => {
     assert.ok(r.error && r.text === 'Only the TNJC tsar can do that.', r.text);
     const me = await s.tool('my_tea_page');
     assert.ok(me.json.name === 'Lena Weber' && !('people' in me.json) && !('badge' in me.json));
+  });
+  await t('mcp: slides listed with their talks; downloaded in pieces (all only when asked); uploaded in pieces; cluster IDs in bulk by name', async () => {
+    const list = (await s.tool('slides')).json;
+    assert.deepStrictEqual(list.map((x) => [x.file, x.speakers, x.title, x.slot_id]), [[DAY + '_Lena_Weber.pdf', ['Lena Weber'], 'Spikes', '1'.repeat(32)], ['2023-03-13_Samo.pdf', ['Samo'], '', '']]);
+    assert.deepStrictEqual((await s.tool('slides', { person: 'Lena Weber' })).json.length, 1);
+    const dir = require('fs').mkdtempSync(path.join(require('os').tmpdir(), 'teabot-slides-'));
+    assert.ok((await s.tool('download_slides', { dir })).error);
+    const got = await s.tool('download_slides', { all: true, dir });
+    assert.ok(!got.error, got.text);
+    assert.strictEqual(require('fs').readFileSync(path.join(dir, '2023-03-13_Samo.pdf'), 'utf8'), '%PDF-1.4 test slides');
+    assert.strictEqual((await s.tool('download_slides', { all: true, dir })).json.skipped_same, 2);
+    const pdf = path.join(dir, 'talk.pdf');
+    require('fs').writeFileSync(pdf, '%PDF-1.7 abc');
+    calls.length = 0;
+    const up = await s.tool('upload_slides', { slot_id: '1'.repeat(32), file: pdf });
+    assert.strictEqual(up.text, 'Saved as n.pdf.');
+    assert.deepStrictEqual(calls.filter((c) => c[0] === 'api_slides_chunk').map((c) => c[1][2]), [0, 4, 8]);
+    require('fs').writeFileSync(pdf, 'PK not a pdf');
+    assert.ok((await s.tool('upload_slides', { slot_id: '1'.repeat(32), file: pdf })).error);
+    calls.length = 0;
+    await s.tool('set_cluster_ids', { ids: [{ person: 'Nikolai Petrov', cluster_id: 'npetrov' }] });
+    assert.deepStrictEqual(calls.find((c) => c[0] === 'api_site_set_cluster_ids')[1][1], [{ id: 'b'.repeat(32), cluster_id: 'npetrov' }]);
   });
   s.stop();
   const m = start('tok2');

@@ -45,6 +45,62 @@ function cluster_people_without_id(constants){
     .filter(function(p){ return !plain_text(p.properties['Cluster ID']).trim(); }).length;
 }
 
+// ---- cluster IDs: people set their own on their tea page; tsars on the site (person form) or in bulk ----
+
+function cluster_id_clean(v){
+  var id = String(v || '').trim().toLowerCase();
+  if (id && !/^[a-z0-9._-]{1,32}$/.test(id)) throw new Error('A cluster ID is a username on the SWC cluster, such as jbauer (what goes before @ssh.swc.ucl.ac.uk).');
+  return id;
+}
+
+// the person (id) who has this cluster ID already, other than `except`; null if nobody
+function cluster_id_holder(id, except, constants){
+  if (!id) return null;
+  var people = load_people(constants);
+  var hit = Object.keys(people).filter(function(k){ return k !== except && people[k].cluster_id === id; })[0];
+  return hit ? people[hit] : null;
+}
+
+function set_cluster_id(person_id, id, constants, by){
+  var holder = cluster_id_holder(id, person_id, constants);
+  if (holder) throw new Error('The cluster ID ' + id + ' is already set for ' + holder.name + '. If it is yours, please tell the tea tsar.');
+  notion_patch_page(hyphenate_id(person_id), {'Cluster ID': {rich_text: id ? [{text: {content: id}}] : []}}, constants);
+  CacheService.getScriptCache().remove(PEOPLE_CACHE_KEY);
+  slides_log('cluster ID', by + ': ' + ((load_people(constants)[person_id] || {}).name || person_id) + ' → ' + (id || '(none)'));
+}
+
+// on someone's own tea page
+function api_set_cluster_id(token, cluster_id){
+  var ctx = page_context(token);
+  var id = cluster_id_clean(cluster_id);
+  set_cluster_id(ctx.me.id, id, ctx.constants, ctx.me.name);
+  return id ? 'Saved. The cluster\'s awaydate tool now knows you as ' + id + '.' : 'Cleared.';
+}
+
+// The tea tsar and unit admins, in bulk (e.g. matched from the SWC directory): [{id, cluster_id}]. Fills only people
+// without one (someone's own entry is never overwritten), and never gives one ID to two people.
+function api_site_set_cluster_ids(token, list){
+  var ed = site_editor(token, function(r){ return r.tea_tsar || r.unit_admin; });
+  if (!Array.isArray(list) || list.length > 300) throw new Error('Send a list of {id, cluster_id}.');
+  var people = load_people(ed.constants), out = {set: [], skipped: []};
+  list.forEach(function(x){
+    var pid = normalise_id(String(x && x.id || '')), p = people[pid];
+    var id;
+    try { id = cluster_id_clean(x.cluster_id); } catch (err) { out.skipped.push({id: pid, why: err.message}); return; }
+    if (!p || !id) return out.skipped.push({id: pid, why: p ? 'no cluster ID given' : 'unknown person'});
+    if (p.cluster_id) return out.skipped.push({name: p.name, why: p.cluster_id === id ? 'already set' : 'has ' + p.cluster_id + ' already'});
+    var holder = Object.keys(people).filter(function(k){ return people[k].cluster_id === id; })[0];
+    if (holder) return out.skipped.push({name: p.name, why: id + ' belongs to ' + people[holder].name});
+    notion_patch_page(hyphenate_id(pid), {'Cluster ID': {rich_text: [{text: {content: id}}]}}, ed.constants);
+    p.cluster_id = id;
+    out.set.push({name: p.name, cluster_id: id});
+  });
+  CacheService.getScriptCache().remove(PEOPLE_CACHE_KEY);
+  site_forget('data');
+  if (out.set.length) slides_log('cluster IDs', site_name(ed) + ' set ' + out.set.length + ': ' + out.set.map(function(x){ return x.name + ' → ' + x.cluster_id; }).join(', '));
+  return out;
+}
+
 // ---- away dates from the cluster ----
 
 function away_label(r){
@@ -144,7 +200,7 @@ function api_cluster_away(key, cluster_id, ranges, dry){
   var constants = get_global_constants();
   var page = notion_query(constants['notion_people_db_id'], {property: 'Active', checkbox: {equals: true}}, null, constants)
     .filter(function(p){ return plain_text(p.properties['Cluster ID']).trim().toLowerCase() === cluster_id; })[0];
-  if (!page) throw new Error('Nobody on the rotas has the cluster ID ' + cluster_id + '. The tea tsar can add it to your entry on the Gatsby Rotas site (People). Meanwhile, use your tea page.');
+  if (!page) throw new Error('Nobody on the rotas has the cluster ID ' + cluster_id + ' yet. Add it on your tea page ("Your SWC cluster ID"), then quit awaydate once more. Your dates are saved here meanwhile.');
   var person = load_people(constants)[normalise_id(page.id)];
   if (!person || !person.away_sheet) throw new Error('You have no away-dates sheet yet. Please ask the tea tsar.');
   var lock = LockService.getScriptLock();

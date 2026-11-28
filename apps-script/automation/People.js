@@ -1,7 +1,7 @@
 // People come from the People table of the rota data; registered emails come from the identity sheet
 // (column A = the person's address on the site, B = name, C = email), which the old Cron Jobs keep in sync.
 
-const PEOPLE_CACHE_KEY = 'people:v4';
+const PEOPLE_CACHE_KEY = 'people:v5';
 
 function load_people(constants){
   var cache = CacheService.getScriptCache();
@@ -27,6 +27,7 @@ function load_people(constants){
       tt_excluded: !!(props['Excluded from tea talk'] && props['Excluded from tea talk'].checkbox),
       rt_excluded: !!(props['Excluded from research talk'] && props['Excluded from research talk'].checkbox),
       away_sheet: props['Away Date Sheet'] && props['Away Date Sheet'].url ? props['Away Date Sheet'].url : '',
+      cluster_id: plain_text(props['Cluster ID']).trim().toLowerCase(),   // SWC username (Cluster.js)
       email: emails[id] ? emails[id].email : ''
     };
   });

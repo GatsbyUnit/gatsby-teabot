@@ -182,6 +182,7 @@ function tea_state(ctx, censored){
     away: censored ? [] : read_away(me), has_away_sheet: !!me.away_sheet,
     organiser: organiser, badge: royal_badge(ctx), tea_tsar: tea_tsar_contact(ctx.constants),
     notion_url: site_url(ctx.settings),
+    cluster_id: me.cluster_id || '',
     talks: [], is_tea_tsar: split_list(ctx.constants['admin_email'] || '').some(function(e){ return e.toLowerCase() === String(ctx.me_identity.email || '').toLowerCase(); })
   };
   // their talks of the last months, to add slides to (Slides.js)

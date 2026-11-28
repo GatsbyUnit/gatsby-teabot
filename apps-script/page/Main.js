@@ -90,6 +90,8 @@ function api_slides_start(token, slot_id, size){ return TeaBot.api_slides_start(
 function api_slides_chunk(token, code, offset, data){ return TeaBot.api_slides_chunk(token, code, offset, data); }
 function api_slides_remove(token, slot_id){ return TeaBot.api_slides_remove(token, slot_id); }
 function api_site_slides(key, token, id, offset){ return TeaBot.api_site_slides(key, token, id, offset); }
+function api_set_cluster_id(token, cluster_id){ return TeaBot.api_set_cluster_id(token, cluster_id); }
+function api_site_set_cluster_ids(token, list){ return TeaBot.api_site_set_cluster_ids(token, list); }
 function api_cluster_setup(token){ return TeaBot.api_cluster_setup(token); }
 function api_cluster_away(key, cluster_id, ranges, dry){ return TeaBot.api_cluster_away(key, cluster_id, ranges, dry); }
 function api_slides_mirror(key, op, a, b, c){ return TeaBot.api_slides_mirror(key, op, a, b, c); }

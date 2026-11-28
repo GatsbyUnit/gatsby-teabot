@@ -845,6 +845,8 @@ function api_site_save_person(token, person){
     if ('cluster_id' in person){
       var cid = String(person.cluster_id || '').trim().toLowerCase();
       if (cid && !/^[a-z0-9._-]{1,32}$/.test(cid)) throw new Error('A cluster ID is a username such as jbauer.');
+      var holder = cluster_id_holder(cid, id, constants);
+      if (holder) throw new Error('The cluster ID ' + cid + ' is already set for ' + holder.name + '.');
       props['Cluster ID'] = {rich_text: cid ? [{text: {content: cid}}] : []};
     }
   }

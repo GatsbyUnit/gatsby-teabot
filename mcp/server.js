@@ -79,6 +79,51 @@ function personId(b, who) {
 }
 const names = (b, ids) => ids.map((id) => b.data.people.find((p) => p.id === id)?.name || id);
 
+// ---------- talk slides (apps-script/automation/Slides.js) ----------
+
+const SLIDE_DIR_TYPE = { Research: 'Research Talk', Tea: 'Tea Talk', MLJC: 'MLJC', TNJC: 'TNJC', External: 'External Seminar' };
+const home = (p) => String(p || '').replace(/^~(?=\/|$)/, os.homedir());
+
+// the bot's slides with their talks: matched by the slot they were saved for, else by kind and day (as the site does)
+function slidesList(b, a = {}) {
+  const sched = b.data.schedule;
+  const q = String(a.query || '').toLowerCase();
+  const who = a.person ? personId(b, a.person) : '';
+  return (b.slides || []).map((f) => {
+    const s = (f.slot && sched.find((x) => x.id === f.slot)) || (!f.slot && sched.find((x) => x.type === (SLIDE_DIR_TYPE[f.dir] || f.type) && x.start.slice(0, 10) === f.date));
+    const speakers = s ? (s.guest ? [s.guest] : names(b, s.presenter)) : [f.who].filter(Boolean);
+    return { id: f.id, file: f.name, date: f.date, type: s?.type || f.type, speakers, title: s?.title || '', slot_id: s?.id || '', size_kb: Math.round(f.size / 1024), _presenters: s?.presenter || [] };
+  }).filter((x) => (!who || x._presenters.includes(who)) && (!a.type || x.type.toLowerCase() === String(a.type).toLowerCase())
+    && (!a.from || x.date >= a.from) && (!a.to || x.date <= a.to)
+    && (!q || [x.file, x.title, ...x.speakers].join(' ').toLowerCase().includes(q)))
+    .map(({ _presenters, ...x }) => x);
+}
+
+// a call that only reads, asked again when its answer is lost (the slides come in 4 MB pieces)
+async function again(fn, ...args) {
+  for (let i = 1; ; i++) {
+    try { return await api(fn, ...args); } catch (err) { if (i === 3 || !/did not answer/.test(err.message)) throw err; }
+  }
+}
+
+async function downloadSlides(f, dir) {
+  const target = path.join(dir, path.basename(f.file));
+  const parts = [];
+  let offset = 0, size = Infinity;
+  while (offset < size) {
+    const r = await again('api_site_slides', '', TOKEN, f.id, offset);
+    size = r.size;
+    if (!r.data) break;
+    const buf = Buffer.from(r.data, 'base64');
+    parts.push(buf);
+    offset += buf.length;
+  }
+  if (offset !== size) throw new Error(`${f.file} came incomplete; try again.`);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(target, Buffer.concat(parts));
+  return target;
+}
+
 function slotOut(b, s) {
   return { id: s.id, type: s.type, title: s.title, start: s.start, end: s.end, presenter: names(b, s.presenter), tea: names(b, s.tea),
     guest: s.guest || undefined, description: s.description || undefined, csnjc: s.csnjc || undefined, water_filter: s.water_filter || undefined };
@@ -193,11 +238,12 @@ const TOOLS = [
     inputSchema: obj({ id: str }, ['id']), run: async (a) => { const r = await api('api_site_delete_slot', TOKEN, norm(a.id)); changed(); return r; } },
   { name: 'save_person', description: 'Tsars and unit admins: add a person (tea tsar or unit admin, no id) or change one (id or name: only the fields given change). Organisers can only tick or untick their own rota; the tea tsar and unit admins everything, including the registered email. Newcomers: give position and joined, and leave them exempt from all three duties: the bot adds them when the rota rules say. active=false takes someone off the rotas (leavers); the answer then lists the slots they still hold.',
     inputSchema: obj({ id: { ...str, description: 'id or name' }, name: str, position: str, active: bool, rotas: { ...strs, description: 'all rotas they are on: TNJC, CSNJC, MLJC, Coffee' },
-      excluded: { ...strs, description: 'exempt from: research, tea_talk, tea' }, joined: { ...str, description: 'YYYY-MM-DD' }, email: { ...str, description: 'new registered address (tea tsar, unit admins)' } }),
+      excluded: { ...strs, description: 'exempt from: research, tea_talk, tea' }, joined: { ...str, description: 'YYYY-MM-DD' }, email: { ...str, description: 'new registered address (tea tsar, unit admins)' },
+      cluster_id: { ...str, description: 'SWC cluster username, for the cluster\'s awaydate tool (tea tsar, unit admins)' } }),
     run: async (a) => { const b = await data(true); let p = { rotas: [], excluded: [], active: true };
       if (a.id) { const id = personId(b, a.id); p = { ...b.data.people.find((x) => x.id === id) }; }
       const was = p.active;
-      for (const k of ['name', 'position', 'active', 'rotas', 'excluded', 'joined', 'email']) if (a[k] !== undefined) p[k] = a[k];
+      for (const k of ['name', 'position', 'active', 'rotas', 'excluded', 'joined', 'email', 'cluster_id']) if (a[k] !== undefined) p[k] = a[k];
       const saved = await api('api_site_save_person', TOKEN, p); changed();
       if (p.id && was && p.active === false) {
         const today = londonDay();
@@ -264,6 +310,42 @@ const TOOLS = [
     run: async (a) => { const b = await data(); const id = a.person ? personId(b, a.person) : b.me?.person;
       const v = a.file ? photoVersions(a.file.replace(/^~(?=\/)/, os.homedir())) : { small: '', full: null };
       await api('api_site_save_photo', TOKEN, id, v.small, v.full); return a.file ? 'Photo saved.' : 'Photo removed.'; } },
+  { name: 'slides', description: 'Members: the talk slides the bot keeps (on the site under each talk and in Past talks), newest first, with their talk. Filters: person (a speaker, name or id), type (Research Talk, Tea Talk, MLJC, TNJC, External Seminar), from/to (YYYY-MM-DD), query (title, speaker or file name).',
+    inputSchema: obj({ person: str, type: str, from: str, to: str, query: str }),
+    run: async (a) => slidesList(await data(), a) },
+  { name: 'download_slides', description: 'Members: save talk slides as PDFs on this computer: one (id from slides), or every one matching the slides filters (all: true for the whole archive). Into dir (default ~/Downloads/Gatsby talk slides), named as on the cluster (YYYY-MM-DD_Name.pdf); a file of that name and size already there is skipped.',
+    inputSchema: obj({ id: str, all: bool, person: str, type: str, from: str, to: str, query: str, dir: str }),
+    run: async (a) => {
+      const b = await data();
+      const list = a.id ? slidesList(b).filter((x) => x.id === a.id) : slidesList(b, a);
+      if (!list.length) throw new Error(a.id ? 'No slides with that id.' : 'No slides match.');
+      if (!a.id && !a.all && !(a.person || a.type || a.from || a.to || a.query)) throw new Error(`That would be all ${list.length} files: say all: true, or filter.`);
+      const dir = home(a.dir || '~/Downloads/Gatsby talk slides');
+      const saved = [], skipped = [];
+      for (const f of list) {
+        const target = path.join(dir, path.basename(f.file));
+        if (fs.existsSync(target) && Math.round(fs.statSync(target).size / 1024) === f.size_kb) { skipped.push(f.file); continue; }
+        saved.push(await downloadSlides(f, dir));
+      }
+      return { dir, saved: saved.length, skipped_same: skipped.length, files: saved.map((x) => path.basename(x)) }; } },
+  { name: 'upload_slides', description: 'A talk\'s speakers (its rota\'s tsars; anyone for a guest\'s talk): add the slides of a talk from a PDF on this computer, any size. Replaces the talk\'s earlier slides (with several speakers: only your own part). slot_id from schedule or my_tea_page. The cluster copy follows within the hour.',
+    inputSchema: obj({ slot_id: str, file: { ...str, description: 'path to the PDF' } }, ['slot_id', 'file']),
+    run: async (a) => {
+      const file = home(a.file);
+      const buf = fs.readFileSync(file);
+      if (buf.subarray(0, 1024).indexOf('%PDF') < 0) throw new Error('That is not a PDF. Slides are PDF only (File → Export → PDF).');
+      const start = await api('api_slides_start', TOKEN, norm(a.slot_id), buf.length);
+      let last = null;
+      for (let offset = 0; offset < buf.length; offset += start.chunk) last = await api('api_slides_chunk', TOKEN, start.code, offset, buf.subarray(offset, offset + start.chunk).toString('base64'));
+      changed();
+      return last.message || 'Saved.'; } },
+  { name: 'remove_slides', description: 'A talk\'s speakers, its rota\'s tsars: take the talk\'s slides off the site; the cluster copy goes within the hour.',
+    inputSchema: obj({ slot_id: str }, ['slot_id']), run: async (a) => { const r = await api('api_slides_remove', TOKEN, norm(a.slot_id)); changed(); return r; } },
+  { name: 'set_my_cluster_id', description: 'Everyone: your username on the SWC cluster (before @ssh.swc.ucl.ac.uk), so that the cluster\'s awaydate tool finds you. Empty clears it.',
+    inputSchema: obj({ cluster_id: str }, ['cluster_id']), run: async (a) => { const r = await api('api_set_cluster_id', TOKEN, a.cluster_id); changed(); return r; } },
+  { name: 'set_cluster_ids', description: 'Tea tsar and unit admins: fill in several people\'s SWC cluster IDs at once, e.g. matched from the SWC directory: ids [{person: name or id, cluster_id}]. Only people without one get it (nobody\'s own entry is overwritten) and no ID goes to two people; the answer says what was set and what was skipped.',
+    inputSchema: obj({ ids: { type: 'array', items: { type: 'object' } } }, ['ids']),
+    run: async (a) => { const b = await data(); const r = await api('api_site_set_cluster_ids', TOKEN, a.ids.map((x) => ({ id: personId(b, x.person || x.id), cluster_id: x.cluster_id }))); changed(); return r; } },
   { name: 'change_my_email', description: 'Everyone: change the address the bot emails you at. The bot sends a confirmation link to the new address first.',
     inputSchema: obj({ email: str }, ['email']), run: async (a) => api('api_change_email', TOKEN, a.email) },
   { name: 'leave_tea_system', description: 'Everyone: leave the tea system for good, for someone no longer a member of the Unit: you are marked inactive, the bot stops emailing you, and the tea tsar and organisers hear about slots you still hold. Only the tea tsar can undo it.',

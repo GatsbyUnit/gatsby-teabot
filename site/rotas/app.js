@@ -795,6 +795,13 @@ function scheduleView(el) {
     if (t) { state.tab = t.dataset.tab; state.past = false; draw(); return; }
     if (e.target.closest('[data-past]')) { state.past = !state.past; draw(); return; }
     if (e.target.closest('[data-slides-only]')) { state.slidesOnly = !state.slidesOnly; draw(); return; }
+    const all = e.target.closest('[data-download-all]');
+    if (all && !all.disabled) {
+      all.disabled = true;
+      GatsbySlides.downloadAll({ exec: CONFIG.api, ...sessionKeys(), files: state.download, name: `Gatsby talk slides ${todayKey()}.zip`, progress: (t) => slidesStatus(all, t) })
+        .catch((err) => slidesStatus(all, err.message, true)).finally(() => { all.disabled = false; });
+      return;
+    }
     const nav = e.target.closest('[data-month]');
     if (nav) {
       const v = nav.dataset.month;
@@ -844,8 +851,12 @@ function pastTalksHtml(d, state) {
     && (!state.slidesOnly || d.slidesBySlot.has(s.id))).reverse();
   const older = d.slidesArchive.filter((f) => !state.q || [f.who, f.type, f.name].join(' ').toLowerCase().includes(state.q));
   const count = d.slots.filter((s) => d.slidesBySlot.has(s.id)).length + d.slidesArchive.length;
+  // what "Download" takes: the slides of the talks listed (search and filter apply)
+  state.download = [...talks.flatMap((s) => d.slidesBySlot.get(s.id) || []), ...older];
+  const bytes = state.download.reduce((n, f) => n + (f.size || 0), 0);
   let html = `<div class="past-bar"><button type="button" class="chip chip-toggle" data-slides-only aria-pressed="${state.slidesOnly}">📄 Only talks with slides</button>
-    <span class="muted">${count} talk${count === 1 ? '' : 's'} with slides. Speakers add theirs on their tea page, or by replying to the bot's email after the talk.</span></div>`;
+    ${state.download.length ? `<button type="button" class="chip chip-toggle" data-download-all>⬇ Download ${state.q ? 'these' : 'all'}: ${state.download.length} PDF${state.download.length === 1 ? '' : 's'}, ${GatsbySlides.size(bytes)} (zip)</button><span class="slides-status" role="status"></span>` : ''}
+    <span class="muted">${count} talk${count === 1 ? '' : 's'} with slides. Speakers add theirs (<strong>PDF only</strong>) on their tea page, or by replying to the bot's email after the talk.</span></div>`;
   let month = '';
   for (const s of talks) {
     const m = F.month.format(s.startDate);

@@ -119,7 +119,7 @@
 <footer class="footer"><p id="footer-links"></p></footer>
 
 <script src="telemetry.js?v=1" data-page="tea" data-version="tea-1"></script>
-<script src="slides.js?v=1"></script>
+<script src="slides.js?v=2"></script>
 <script>
   // A static page (GitHub Pages); everything on it comes from the tea bot's web app ("Gatsby Tea Page"), which
   // checks the personal code (t, swap, undo, confirm) or, on the general page, the unit key (k) from the link.
@@ -540,6 +540,12 @@
       'Not ' + s.name.split(' ')[0] + '? ', el('button', {class: 'quiet', text: 'Log in as a different user', onclick: forgetMe})]));
     app.appendChild(el('p', {class: 'muted', text: 'Your Gatsby tea duties. Changes here update the Gatsby Rotas site and the shared calendar.'}));
 
+    // newcomers (and anyone without one): their SWC cluster ID, near the top until it is set
+    if (!s.cluster_id && !DEBUG){
+      app.appendChild(el('h2', {text: 'Your SWC cluster ID'}));
+      app.appendChild(clusterIdCard(s));
+    }
+
     if (s.incoming && s.incoming.length){
       app.appendChild(el('h2', {text: 'Asked of you'}));
       app.appendChild(incomingCard(s));
@@ -583,6 +589,10 @@
 
     app.appendChild(el('h2', {text: 'Your email'}));
     app.appendChild(emailCard(s));
+    if (s.cluster_id || DEBUG){
+      app.appendChild(el('h2', {text: 'Your SWC cluster ID'}));
+      app.appendChild(clusterIdCard(s));
+    }
 
     if (DEBUG) return;
     app.appendChild(el('footer', {}, [
@@ -867,6 +877,24 @@
     card.appendChild(el('p', {class: 'muted', style: 'margin:8px 0 0;font-size:13px', text: 'Until three weeks before a slot of yours, adding away dates that cover it is enough: the next morning the bot hands it to the next free person and emails you both. Closer than that, please ask someone to swap.'}));
     card.appendChild(msg);
     return card;
+  }
+
+  // Their username on the SWC cluster, so that the cluster's awaydate tool finds them (Cluster.js)
+  function clusterIdCard(s){
+    if (DEBUG) return el('div', {class: 'card'}, [el('p', {style: 'margin:0', text: s.cluster_id ? 'Cluster ID: ' + s.cluster_id : 'No cluster ID set.'})]);
+    var msg = el('div', {class: 'msg'});
+    var input = el('input', {type: 'text', value: s.cluster_id || '', placeholder: 'e.g. jbauer', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false'});
+    var btn = el('button', {class: s.cluster_id ? '' : 'primary', text: 'Save'});
+    var save = function(){ call('api_set_cluster_id', [TOKEN, input.value], function(res){ ok(msg, res); setTimeout(load, 1500); }, msg, btn); };
+    btn.addEventListener('click', save);
+    input.addEventListener('keydown', function(e){ if (e.key === 'Enter') save(); });
+    return el('div', {class: 'card'}, [
+      el('p', {style: 'margin:0 0 .5rem'}, s.cluster_id
+        ? ['The cluster\'s ', el('code', {text: 'awaydate'}), ' tool knows you as ', el('strong', {text: s.cluster_id}), '. Away dates you enter there reach the tea system.']
+        : ['Your username on the SWC cluster (what goes before ', el('code', {text: '@ssh.swc.ucl.ac.uk'}), '). With it, away dates you enter with the cluster\'s ', el('code', {text: 'awaydate'}), ' tool reach the tea system too. No cluster account? Then you can ignore this.']),
+      el('div', {class: 'row'}, [el('div', {style: 'flex:1;min-width:160px'}, [input]), btn]),
+      msg
+    ]);
   }
 
   // ---- your recent talks: slides (Slides.js; site/slides.js does the uploading) ----
