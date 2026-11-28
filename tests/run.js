@@ -1633,6 +1633,221 @@ t('autopilot: coffee duty email says confirmed and daily emails, not calendar', 
     assert.ok(!/calendar/.test(got[0] + got[1]));
   } finally { Object.keys(saved).forEach(k => { this[k] = saved[k]; }); }
 });
+
+// ---- talk slides (Slides.js) and the cluster (Cluster.js) ----
+t('slides: file names as on the cluster; one speaker of several has their own', () => {
+  assert.strictEqual(slides_name(row({type: 'Tea Talk', presenter_ids: ['c']}), people), '2026-11-10_Zoe_Martin.pdf');
+  var two = row({type: 'TNJC', presenter_ids: ['a', 'b']});
+  assert.strictEqual(slides_name(two, people), '2026-11-10_Lena_Weber_Nikolai_Petrov.pdf');
+  assert.strictEqual(slides_name(two, people, 'b'), '2026-11-10_Nikolai_Petrov.pdf');
+  assert.strictEqual(slides_name(row({presenter_ids: [], guest: 'Rajesh Ranganath'}), people), '2026-11-10_Rajesh_Ranganath.pdf');
+  ['2024_12_19_Bariscan.pdf', '2026-10-20_Mohadeseh_Shafiei_Kafraj.pdf', '2023-03-13_Samo.pdf', '2025-01-28_Latham.pdf'].forEach(n => assert.ok(SLIDES_NAME_RE.test(n), n));
+  assert.ok(!SLIDES_NAME_RE.test('thought_experiments_in_ethics.pdf'));
+  var e = slides_entry('Tea', {id: 'f1', name: '2024_12_19_Bariscan.pdf', size: '12', description: 'slot:' + 'ab'.repeat(16) + ' · added by x'});
+  assert.deepStrictEqual([e.date, e.who, e.type, e.slot, e.size], ['2024-12-19', 'Bariscan', 'Tea Talk', 'ab'.repeat(16), 12]);
+  assert.strictEqual(slides_entry('Tea', {id: 'f2', name: 'notes.pdf'}), null);
+  assert.ok(slides_is_pdf(Array.from(Buffer.from('%PDF-1.7'))) && !slides_is_pdf(Array.from(Buffer.from('PK zip'))));
+});
+t('slides: speakers, their rota\\'s tsars, and for a guest\\'s talk any member may add them', () => {
+  var r = row({type: 'Research Talk', presenter_ids: ['b']});
+  var R = (o) => Object.assign({person: 'x', member: true, slots: []}, o);
+  assert.ok(slides_may(R({person: 'b'}), r));
+  assert.ok(!slides_may(R({person: 'a'}), r));
+  assert.ok(slides_may(R({person: 'a', slots: ['Research Talk']}), r));
+  assert.ok(!slides_may(R({person: 'b', member: false}), r));
+  assert.ok(slides_may(R({person: 'a'}), row({type: 'External Seminar', presenter_ids: [], guest: 'G'})));
+});
+t('slides: a talk\\'s slides are those saved for it, or from the cluster of its kind on its day', () => {
+  var idx = [{id: '1', slot: 'r9', dir: 'Tea', date: '2026-11-10'}, {id: '2', slot: '', dir: 'Tea', date: '2026-11-10'},
+             {id: '3', slot: '', dir: 'Research', date: '2026-11-10'}, {id: '4', slot: 'other', dir: 'Tea', date: '2026-11-10'}];
+  assert.deepStrictEqual(slides_for_row(row({id: 'r9', type: 'Tea Talk'}), idx).map(e => e.id), ['1', '2']);
+});
+t('slides: only the Unit sees them (members, the unit key, unit admins; not the site\\'s readers)', () => {
+  var saved = access_roles;
+  access_roles = (id) => (id === 'adm' ? ['Unit admin'] : ['Reader']);
+  try {
+    assert.ok(slides_visible_to({identity: {}}) && slides_visible_to({key: true}) && slides_visible_to({entry: {id: 'adm'}}));
+    assert.ok(!slides_visible_to({entry: {id: 'karen'}}));
+  } finally { access_roles = saved; }
+});
+t('slides upload: pieces in order, a piece sent twice is fine, the first must be a PDF, someone else\\'s upload is refused', () => {
+  var store = {}, ranges = [], added = [];
+  var saved = {cache: CacheService, fetch: UrlFetchApp, dec: Utilities.base64Decode, added: slides_added, tok: ScriptApp.getOAuthToken, chunk: SLIDES.chunk};
+  CacheService = {getScriptCache: () => ({get: k => store[k] || null, put: (k, v) => { store[k] = v; }, remove: k => { delete store[k]; }})};
+  Utilities.base64Decode = s => Array.from(Buffer.from(s, 'base64'));
+  ScriptApp.getOAuthToken = () => 'tok';
+  slides_added = (e, who, whole) => added.push([e.name, who, whole]);
+  UrlFetchApp = {fetch: (url, p) => {
+    var cr = p.headers['Content-Range'], total = +cr.split('/')[1], end = +cr.split('/')[0].split('-')[1];
+    ranges.push(cr);
+    return {getResponseCode: () => (end + 1 === total ? 200 : 308), getHeaders: () => ({}),
+            getContentText: () => JSON.stringify({id: 'F', name: '2026-11-10_Lena_Weber.pdf', size: String(total)})};
+  }};
+  var code = 'c'.repeat(32), mine = (up) => up.by === 'p', piece = (s) => Buffer.from(s).toString('base64');
+  var fresh = () => { store['slidesup:' + code] = JSON.stringify({url: 'u', size: 10, got: 0, name: 'n', dir: 'Tea', slot: 's', by: 'p', who: 'Lena', whole: true}); };
+  SLIDES.chunk = 4;
+  try {
+    fresh();
+    assert.throws(() => slides_put(code, 0, piece('nope'), mine), /not a PDF/);
+    fresh();
+    assert.throws(() => slides_put(code, 0, piece('%PDF'), () => false), /someone else/);
+    assert.deepStrictEqual(slides_put(code, 0, piece('%PDF'), mine), {got: 4});
+    assert.deepStrictEqual(slides_put(code, 0, piece('%PDF'), mine), {got: 4});
+    assert.throws(() => slides_put(code, 8, piece('ab'), mine), /missing/);
+    assert.throws(() => slides_put(code, 4, piece('abc'), mine), /did not fit/);
+    assert.deepStrictEqual(slides_put(code, 4, piece('-1.7'), mine), {got: 8});
+    var done = slides_put(code, 8, piece('ok'), mine);
+    assert.strictEqual(done.done, true);
+    assert.deepStrictEqual(ranges, ['bytes 0-3/10', 'bytes 4-7/10', 'bytes 8-9/10']);
+    assert.deepStrictEqual(added, [['2026-11-10_Lena_Weber.pdf', 'Lena', true]]);
+    assert.throws(() => slides_put(code, 8, piece('ok'), mine), /expired/);
+  } finally {
+    CacheService = saved.cache; UrlFetchApp = saved.fetch; Utilities.base64Decode = saved.dec; slides_added = saved.added; ScriptApp.getOAuthToken = saved.tok; SLIDES.chunk = saved.chunk;
+  }
+});
+t('slides email: once per speaker, once the talk is over, not hours later, not when the slides are up, not in a dry run', () => {
+  __props = {};
+  var saved = {lr: load_rows, idx: slides_index, ask: slides_ask};
+  var asked = [], now = Date.now();
+  slides_ask = (r, p) => asked.push(r.id + ':' + p.id);
+  slides_index = () => [{slot: 'done', dir: 'Tea', date: 'x'}];
+  load_rows = (type) => type !== 'Tea Talk' ? [] : [
+    row({id: 'over', type: 'Tea Talk', start: new Date(now - 40 * 60e3), presenter_ids: ['a', 'b']}),
+    row({id: 'running', type: 'Tea Talk', start: new Date(now - 10 * 60e3), presenter_ids: ['a']}),
+    row({id: 'old', type: 'Tea Talk', start: new Date(now - 20 * 3600e3), presenter_ids: ['a']}),
+    row({id: 'done', type: 'Tea Talk', start: new Date(now - 40 * 60e3), presenter_ids: ['a']}),
+    row({id: 'off', type: 'Tea Talk', title: 'Cancelled', start: new Date(now - 40 * 60e3), presenter_ids: ['a']}),
+    row({id: 'nomail', type: 'Tea Talk', start: new Date(now - 40 * 60e3), presenter_ids: ['c']})];
+  try {
+    assert.strictEqual(slides_mail_due(ctx(true)), 0);
+    assert.strictEqual(slides_mail_due(ctx(false)), 2);
+    assert.deepStrictEqual(asked.sort(), ['over:a', 'over:b']);
+    assert.strictEqual(slides_mail_due(ctx(false)), 0);
+  } finally { load_rows = saved.lr; slides_index = saved.idx; slides_ask = saved.ask; __props = {}; }
+});
+t('slides replies: a PDF (the biggest), a link from a mail program (too big to attach), a Drive link, other files, out-of-office', () => {
+  var saved = {dec: Utilities.base64DecodeWebSafe, nb: Utilities.newBlob};
+  Utilities.base64DecodeWebSafe = (s) => Array.from(Buffer.from(s, 'base64url'));
+  Utilities.newBlob = (bytes) => ({getDataAsString: () => Buffer.from(bytes).toString('utf8')});
+  var reqs = {abcdef012345: {slot: 's1', person: 'a', at: 1}};
+  var b64 = (s) => Buffer.from(s).toString('base64url');
+  var msg = (h, parts) => ({id: 'm1', payload: {headers: Object.keys(h).map(k => ({name: k, value: h[k]})), parts: parts}});
+  var H = {From: 'Lena <lena@x>', To: 'gatsby.teabot+slides-abcdef012345@gmail.com', Subject: 'Re: [Gatsby Tea Bot] Your slides'};
+  var pdf = (name, size, type) => ({filename: name, mimeType: type || 'application/pdf', body: {attachmentId: name, size: size}});
+  try {
+    var c = slides_classify(msg(H, [{mimeType: 'text/plain', body: {data: b64('here')}}, pdf('a.pdf', 10), pdf('b.pdf', 99, 'application/octet-stream')]), reqs, people);
+    assert.deepStrictEqual([c.kind, c.part.filename, c.count, c.req.slot], ['pdf', 'b.pdf', 2, 's1']);
+    c = slides_classify(msg(H, [{mimeType: 'text/html', body: {data: b64('<a href="https://1drv.ms/b/s!AbC">talk.pdf</a>')}}]), reqs, people);
+    assert.strictEqual(c.kind, 'link');
+    c = slides_classify(msg(H, [{mimeType: 'text/plain', body: {data: b64('https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWx/view?usp=sharing')}}]), reqs, people);
+    assert.deepStrictEqual([c.kind, c.file_id], ['drive', '1AbCdEfGhIjKlMnOpQrStUvWx']);
+    c = slides_classify(msg(H, [pdf('talk.pptx', 5e6, 'application/vnd.openxmlformats-officedocument.presentationml.presentation')]), reqs, people);
+    assert.deepStrictEqual([c.kind, c.names], ['other-file', ['talk.pptx']]);
+    assert.strictEqual(slides_classify(msg(H, [pdf('logo.png', 2000, 'image/png'), {mimeType: 'text/plain', body: {data: b64('thanks!')}}]), reqs, people).kind, 'text');
+    assert.strictEqual(slides_classify(msg(Object.assign({}, H, {Subject: 'Automatic reply: Your slides'}), []), reqs, people).kind, 'auto');
+    // a mail program that dropped the +slides part: the sender's open request
+    c = slides_classify(msg({From: 'lena@x', To: 'gatsby.teabot@gmail.com', Subject: 'slides'}, [pdf('a.pdf', 10)]), reqs, people);
+    assert.strictEqual(c.req.slot, 's1');
+    assert.strictEqual(slides_classify(msg({From: 'stranger@x', To: 'gatsby.teabot@gmail.com'}, [pdf('a.pdf', 10)]), reqs, people), null);
+  } finally { Utilities.base64DecodeWebSafe = saved.dec; Utilities.newBlob = saved.nb; }
+});
+t('cluster away dates: a three-way merge; disagreements kept on the safe side and described', () => {
+  var T = '2026-11-28';
+  var A = {from: '2026-12-01', to: '2026-12-05', reason: 'NeurIPS'}, B = {from: '2027-01-10', to: '2027-01-12', reason: ''}, C = {from: '2026-12-20', to: '2027-01-02', reason: 'home'};
+  var old = {from: '2026-10-01', to: '2026-10-03', reason: 'past'};
+  var keys = (m) => m.rows.map(away_key);
+  var m = away_merge([old, C], null, [A], T);   // first time: adds, takes nothing off
+  assert.deepStrictEqual(keys(m), [away_key(old), away_key(A), away_key(C)]);
+  assert.deepStrictEqual([m.added.length, m.removed.length, m.conflicts.length], [1, 0, 0]);
+  m = away_merge([A, C], [A], [B], T);          // taken off on the cluster: off the sheet; the tea page's stay
+  assert.deepStrictEqual(keys(m), [away_key(C), away_key(B)]);
+  assert.deepStrictEqual(m.removed.map(away_key), [away_key(A)]);
+  m = away_merge([C], [A], [A], T);             // taken off on the tea page, still on the cluster: stays off
+  assert.deepStrictEqual(keys(m), [away_key(C)]);
+  assert.ok(/taken off on the tea page/.test(m.conflicts[0]), m.conflicts[0]);
+  var A2 = {from: '2026-12-02', to: '2026-12-06', reason: ''};
+  m = away_merge([A2], [A], [], T);             // changed on the tea page, taken off on the cluster: the tea page's stays
+  assert.deepStrictEqual(keys(m), [away_key(A2)]);
+  assert.ok(/kept that/.test(m.conflicts[0]), m.conflicts[0]);
+  m = away_merge([A2], [], [A], T);             // overlapping: both
+  assert.strictEqual(m.rows.length, 2);
+  assert.ok(/overlaps/.test(m.conflicts[0]));
+  m = away_merge([{from: A.from, to: A.to, reason: 'conference'}], [], [A], T);   // same dates, other reason: the tea page's
+  assert.strictEqual(m.rows[0].reason, 'conference');
+  assert.ok(/kept the reason/.test(m.conflicts[0]));
+  assert.deepStrictEqual(away_merge([old], [old], [], T).rows, [old]);   // ended ranges are never touched
+  assert.deepStrictEqual(away_merge([], null, [old], T).rows, []);
+});
+t('cluster away dates: the cluster\\'s date format', () => {
+  assert.deepStrictEqual(cluster_ranges([{from: '2026/12/1', to: '2026/12/05', reason: ' x '}]), [{from: '2026-12-01', to: '2026-12-05', reason: 'x'}]);
+  assert.throws(() => cluster_ranges([{from: '2026/12/05', to: '2026/12/01'}]), /before/);
+  assert.throws(() => cluster_ranges([{from: 'soon', to: '2026/12/01'}]), /Not a date/);
+});
+t('cluster away dates: key, person by cluster ID, a backup before the change, an email to them; a dry run changes nothing', () => {
+  __props = {};
+  var saved = {nq: notion_query, lp: load_people, as: away_sheet, lock: LockService, log: ensure_log_sheet, mail: send_mail, gc: get_global_constants, gs: get_settings, tp: tea_page_link_for};
+  var cells = [['', 'From', 'To', 'Reason'], ['', new Date(2099, 0, 10), new Date(2099, 0, 12), 'home']];
+  var sheet = {getLastRow: () => cells.length, getRange: (r, c, nr, nc) => ({
+    getValues: () => cells.slice(r - 1, r - 1 + nr).map(x => x.slice(c - 1, c - 1 + nc)),
+    clearContent: () => { for (var i = r - 1; i < r - 1 + nr; i++) for (var j = c - 1; j < c - 1 + nc; j++) cells[i][j] = ''; },
+    setValues: (v) => v.forEach((x, i) => { while (cells.length <= r - 1 + i) cells.push(['', '', '', '']); x.forEach((y, j) => { cells[r - 1 + i][c - 1 + j] = y; }); })})};
+  var backups = [], mails = [], logs = [];
+  notion_query = () => [{id: 'p-1', properties: {'Cluster ID': {rich_text: [{plain_text: 'lweber'}]}}}, {id: 'p-2', properties: {}}];
+  load_people = () => ({p1: {id: 'p1', name: 'Lena Weber', email: 'lena@x', away_sheet: 'https://sheet'}});
+  away_sheet = () => sheet;
+  LockService = {getScriptLock: () => ({waitLock: () => {}, releaseLock: () => {}})};
+  var tab = {appendRow: (r) => backups.push(r)};
+  ensure_log_sheet = () => ({getSheetByName: (n) => (n === AWAY_BACKUP_TAB ? tab : {appendRow: (r) => logs.push(r)}), insertSheet: () => tab});
+  send_mail = (to, subject, blocks) => mails.push(to + ' | ' + subject);
+  get_global_constants = () => ({notion_people_db_id: 'people'});
+  get_settings = () => ({PAGE_URL: 'https://page/'});
+  tea_page_link_for = () => 'https://page/?t=x';
+  try {
+    var key = cluster_key('away');
+    assert.throws(() => api_cluster_away('0'.repeat(40), 'lweber', []), /key/, 'k1');
+    __props.CLUSTER_SLIDES_KEY = 'f'.repeat(40);
+    assert.throws(() => api_cluster_away(cluster_key('slides'), 'lweber', []), /key/, 'k2');
+    assert.throws(() => api_cluster_away(key, 'nobody', []), /Nobody on the rotas/, 'k3');
+    var dates = [{from: '2099/02/01', to: '2099/02/03', reason: 'conference'}];
+    var said = api_cluster_away(key, 'LWeber', dates, true);
+    assert.ok(/Would change/.test(said) && cells.length === 2 && !backups.length && !mails.length, said);
+    said = api_cluster_away(key, 'lweber', dates);
+    assert.ok(/Updated/.test(said), said);
+    assert.deepStrictEqual(cells.slice(1).map(r => [r[1].getFullYear(), r[1].getMonth(), r[3]]), [[2099, 0, 'home'], [2099, 1, 'conference']]);
+    assert.strictEqual(backups.length, 1);
+    assert.strictEqual(JSON.parse(backups[0][3]).length, 1);
+    assert.deepStrictEqual(mails, ['lena@x | Your away dates were changed on the cluster']);
+    said = api_cluster_away(key, 'lweber', []);   // taken off on the cluster
+    assert.ok(/- /.test(said) && cells.filter(r => r[1]).length === 2, said);
+    assert.strictEqual(backups.length, 2);
+    assert.ok(/No change/.test(api_cluster_away(key, 'lweber', [])));
+  } finally {
+    notion_query = saved.nq; load_people = saved.lp; away_sheet = saved.as; LockService = saved.lock; ensure_log_sheet = saved.log; send_mail = saved.mail;
+    get_global_constants = saved.gc; get_settings = saved.gs; tea_page_link_for = saved.tp; __props = {};
+  }
+});
+t('cluster slides: what the mirror may add from the cluster', () => {
+  var saved = {idx: slides_index, rm: slides_removed, nq: notion_query, begin: slides_begin, gc: get_global_constants};
+  slides_index = () => [{dir: 'Tea', name: '2026-11-05_Jakub.pdf', slot: 's5', date: '2026-11-05'}];
+  slides_removed = () => [{path: 'Tea/2026-10-01_Gone.pdf'}];
+  get_global_constants = () => ({notion_talk_db_id: 'db'});
+  var rows = [], begun = [];
+  notion_query = () => rows;
+  slides_begin = (dir, name, size, meta) => { begun.push([dir, name, meta.slot, meta.whole]); return {code: 'c'}; };
+  try {
+    assert.ok(cluster_put('Misc/2026-11-05_X.pdf', 5).skip);
+    assert.ok(/YYYY/.test(cluster_put('Tea/thought_experiments.pdf', 5).skip));
+    assert.ok(/already there/.test(cluster_put('Tea/2026-11-05_Jakub.pdf', 5).skip));
+    assert.ok(/removed/.test(cluster_put('Tea/2026-10-01_Gone.pdf', 5).skip));
+    rows = [{id: 's5'}];
+    assert.ok(/has slides/.test(cluster_put('Tea/2026-11-05_Jakub_Old.pdf', 5).skip));
+    rows = [{id: 's6'}];
+    cluster_put('Tea/2026-11-12_Ada.pdf', 5);
+    rows = [];
+    cluster_put('Research/2024_12_19_Samo.pdf', 5);
+    assert.deepStrictEqual(begun, [['Tea', '2026-11-12_Ada.pdf', 's6', false], ['Research', '2024_12_19_Samo.pdf', '', false]]);
+  } finally { slides_index = saved.idx; slides_removed = saved.rm; notion_query = saved.nq; slides_begin = saved.begin; get_global_constants = saved.gc; }
+});
 results.join('\\n');
 `;
 // SECURITY: a web page can call every top-level function of its project, so the page project may only

@@ -43,7 +43,12 @@
       <li><strong>Your duties:</strong> the talks, journal clubs, teas and coffee weeks you were or are down for, with talk
         titles and descriptions. Past slots stay as the rota's history, which is what keeps turns fair.</li>
       <li><strong>Your email address</strong>, for reminders, swap emails and your sign-in links.</li>
-      <li><strong>Away dates</strong> you enter, with the reason if you give one.</li>
+      <li><strong>Away dates</strong> you enter, with the reason if you give one. Dates entered with the cluster's
+        <code>awaydate</code> tool reach the bot too; before it changes your dates from there, it keeps a copy of how they
+        were (in its log sheet), and it emails you what changed.</li>
+      <li><strong>Talk slides</strong> you share (a PDF from your tea page, or attached to a reply to the bot's email
+        after your talk), and your cluster ID (your SWC username) if the tea tsar has added it. You can replace or
+        remove your slides on your tea page at any time.</li>
       <li><strong>Undo links for swaps</strong> (who handed which slot to whom) until used or the slot has passed, and who passed a slot on with "Can't make it" (so it doesn't come back to them), until the slot has passed.</li>
       <li><strong>Cancellations:</strong> a cancellation waiting for a tsar's signature (with its reason) until it is answered or the slot has passed, and how many of your own duties you have cancelled. That count is only ever shown as a rank rounded to 10% ("top 20% of cancellers"), in the announcement of your next cancellation.</li>
       <li><strong>A log</strong> of what the bot did and of changes made on the site (with the name of who made them), so
@@ -58,6 +63,10 @@
       <li>Everyone signed in to the site (members of the Unit, and colleagues they have invited) sees the rotas: names,
         photos and duties. Email addresses appear there only masked (like ad•••e@u•••.ac.uk), and away dates not
         at all.</li>
+      <li><strong>Talk slides</strong> are for the Unit, as on the cluster: members signed in to the site see them under
+        the talk, colleagues invited to the site do not. They are copied to the cluster's talks folder
+        (<code>/nfs/gcommon/talks</code>, readable by the Unit's <code>gtalks</code> group), and removing them on your tea
+        page removes that copy within the hour.</li>
       <li>The <strong>gatsby.tea calendar</strong> shows names in its event titles, to everyone it is shared with.</li>
       <li>The tsars edit the rotas; the tea tsar can also look at the bot's sheets and log, and open a read-only view
         of a member's tea page to help with a problem (with addresses, away dates and codes hidden; each use is

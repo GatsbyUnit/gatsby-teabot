@@ -181,8 +181,11 @@ function tea_state(ctx, censored){
     name: me.name, email: ctx.me_identity.email, duties: duties, people: people, incoming: incoming, to_sign: to_sign,
     away: censored ? [] : read_away(me), has_away_sheet: !!me.away_sheet,
     organiser: organiser, badge: royal_badge(ctx), tea_tsar: tea_tsar_contact(ctx.constants),
-    notion_url: site_url(ctx.settings)
+    notion_url: site_url(ctx.settings),
+    talks: [], is_tea_tsar: split_list(ctx.constants['admin_email'] || '').some(function(e){ return e.toLowerCase() === String(ctx.me_identity.email || '').toLowerCase(); })
   };
+  // their talks of the last months, to add slides to (Slides.js)
+  try { out.talks = my_recent_talks(ctx); } catch (err) { Logger.log('recent talks: ' + err); }
   if (censored){
     out.email = out.email ? mask_email(out.email) : '';
     out.away_hidden = true;

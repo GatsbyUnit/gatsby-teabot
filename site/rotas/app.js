@@ -155,7 +155,7 @@ function ask() {
   })().finally(() => { asking = null; }));
 }
 
-const sig = (b) => JSON.stringify([b.pages, b.data.schedule, b.data.people, b.data.rota_rules, b.data.options, b.me, b.photos_version]);
+const sig = (b) => JSON.stringify([b.pages, b.data.schedule, b.data.people, b.data.rota_rules, b.data.options, b.me, b.photos_version, b.slides]);
 
 // While the page is in view the bot is asked again every minute and the page redrawn when anything changed.
 // Coming back to the tab later, the page is hidden until the bot has answered.
@@ -308,7 +308,19 @@ function loadData() {
   const blockPages = new Map();
   const walk = (blocks, slug) => (blocks || []).forEach((b) => { blockPages.set(b.id, slug); walk(b.children, slug); });
   Object.values(bundle.pages).forEach((p) => walk(p.blocks, p.slug));
-  return (data = { ...d, slots, peopleById: people, pageIds, blockPages });
+  // talk slides (the bot's "Talk slides" folder, Slides.js): by slot, matched by the slot they were saved for, or (copied
+  // from the cluster) by kind and day; those of talks before the site's data are in the past-talks list on their own
+  const slidesBySlot = new Map();
+  const slidesArchive = [];
+  const byDay = new Map();
+  for (const s of slots) if (!s.cancelled) byDay.set(`${s.type}|${s.start.slice(0, 10)}`, byDay.get(`${s.type}|${s.start.slice(0, 10)}`) || s);
+  const byId = new Map(slots.map((s) => [s.id, s]));
+  for (const f of bundle.slides || []) {
+    const s = (f.slot && byId.get(f.slot)) || (!f.slot && byDay.get(`${f.type}|${f.date}`));
+    if (s) slidesBySlot.set(s.id, [...(slidesBySlot.get(s.id) || []), f]);
+    else slidesArchive.push(f);
+  }
+  return (data = { ...d, slots, peopleById: people, pageIds, blockPages, slidesBySlot, slidesArchive });
 }
 
 const can = {
@@ -546,7 +558,102 @@ function slotWhen(s) {
 
 const hooks = {}; // filled by edit.js for tsars
 
-function slotItem(s, d, nextId) {
+// ---------- talk slides ----------
+
+const SLIDE_TYPES = new Set(['Research Talk', 'Tea Talk', 'MLJC', 'TNJC', 'External Seminar']);
+
+function slidesChip(f, label = 'Slides') {
+  return `<button type="button" class="chip chip-slides" data-slides="${esc(f.id)}" data-name="${esc(f.name)}" title="Open ${esc(f.name)} (${esc(window.GatsbySlides ? GatsbySlides.size(f.size) : '')})"><span aria-hidden="true">📄</span>${esc(label)}</button>`;
+}
+
+// who may add a talk's slides here (as the bot checks: Slides.js slides_may): its speakers ('mine'), the tsars of its
+// rota ('tsar'), and anyone for a talk with nobody from the rotas presenting ('host')
+function mayAddSlides(s) {
+  if (!SLIDE_TYPES.has(s.type) || s.cancelled || s.tentative || !isMember() || s.startDate.getTime() > Date.now() + 864e5) return '';
+  const me = session()?.person;
+  if (me && s.presenter.includes(me)) return 'mine';
+  if (bundle?.me?.slots?.includes(s.type)) return 'tsar';
+  return s.presenter.length ? '' : 'host';
+}
+
+// full: the slot's own page (replace and remove there; elsewhere only the speaker sees "Add slides")
+function slidesLine(s, d, full) {
+  const files = d.slidesBySlot.get(s.id) || [];
+  const may = mayAddSlides(s);
+  const parts = files.map((f) => slidesChip(f, files.length > 1 ? f.name.replace(/^\d{4}-\d{2}-\d{2}_?/, '').replace(/\.pdf$/i, '').replace(/_/g, ' ') || 'Slides' : 'Slides'));
+  if (may && (full || may === 'mine')) {
+    parts.push(`<button type="button" class="link-button slides-add" data-add-slides="${s.id}">${files.length ? 'Replace slides' : 'Add slides (PDF)'}</button>`);
+    if (files.length && full) parts.push(`<button type="button" class="link-button slides-add" data-remove-slides="${s.id}">Remove slides</button>`);
+  }
+  return parts.length ? `<div class="slot-files">${parts.join('')}<span class="slides-status" role="status"></span></div>` : '';
+}
+
+function sessionKeys() {
+  const s = session();
+  return { key: s?.key || '', token: s?.token || '' };
+}
+
+document.addEventListener('click', (e) => {
+  const open = e.target.closest('[data-slides]');
+  if (open) {
+    e.preventDefault();
+    window.GatsbySlides?.open({ exec: CONFIG.api, ...sessionKeys(), id: open.dataset.slides, name: open.dataset.name }).catch(() => {});
+    return;
+  }
+  const add = e.target.closest('[data-add-slides]');
+  if (add) return pickSlides(add);
+  const remove = e.target.closest('[data-remove-slides]');
+  if (remove) return removeSlides(remove);
+});
+
+function slidesStatus(button, text, error = false) {
+  const out = button.parentElement.querySelector('.slides-status');
+  if (!out) return;
+  out.textContent = text;
+  out.classList.toggle('error', error);
+}
+
+function pickSlides(button) {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'application/pdf,.pdf';
+  input.addEventListener('change', async () => {
+    const file = input.files[0];
+    if (!file) return;
+    button.disabled = true;
+    try {
+      const res = await GatsbySlides.upload({ exec: CONFIG.api, token: sessionKeys().token, slot: button.dataset.addSlides, file,
+        progress: (f) => slidesStatus(button, `Uploading… ${Math.round(100 * f)}% of ${GatsbySlides.size(file.size)}`) });
+      slidesStatus(button, res?.message || 'Saved.');
+      await ask();
+      await redraw();
+    } catch (err) {
+      button.disabled = false;
+      slidesStatus(button, err instanceof TypeError ? 'Could not reach the tea bot. Please try again.' : err.message, true);
+    }
+  });
+  input.click();
+}
+
+async function removeSlides(button) {
+  if (!button.dataset.sure) {
+    button.dataset.sure = '1';
+    button.textContent = 'Really remove the slides?';
+    setTimeout(() => { delete button.dataset.sure; button.textContent = 'Remove slides'; }, 4000);
+    return;
+  }
+  button.disabled = true;
+  try {
+    slidesStatus(button, await api('api_slides_remove', sessionKeys().token, button.dataset.removeSlides));
+    await ask();
+    await redraw();
+  } catch (err) {
+    button.disabled = false;
+    slidesStatus(button, err.message, true);
+  }
+}
+
+function slotItem(s, d, nextId, full = false) {
   const isNext = s.id === nextId;
   const today = dayKey(s.startDate) === todayKey();
   const me = session()?.person;
@@ -557,6 +664,7 @@ function slotItem(s, d, nextId) {
       <div class="slot-head">${badge(s.type)}${s.csnjc ? `<span class="badge t-csnjc"><span class="emoji" aria-hidden="true">${TYPE_EMOJI.CSNJC}</span>CSNJC</span>` : ''}${s.tentative ? '<span class="chip chip-tentative">Tentative</span>' : ''}${mine ? '<span class="chip chip-you">You</span>' : ''}${isNext ? '<span class="green-light" title="Next up"></span><span class="next-label">Next up</span>' : ''}${hooks.slotButton ? hooks.slotButton(s) : ''}</div>
       <div class="slot-title">${slotTitle(s)}</div>
       <div class="slot-people">${slotPeople(s, d)}</div>
+      ${slidesLine(s, d, full)}
       ${s.description ? `<details class="slot-desc"><summary>Details</summary><p>${linkify(s.description)}</p></details>` : ''}
     </div>
   </li>`;
@@ -583,40 +691,78 @@ const VIEWS = {
   slot: slotView,
 };
 
+// "Next up": the next talk, and under it a timeline of the talks around now: the last few (with their slides) on the
+// left, today, then the next one and those after it. Scrolls sideways; opens at today.
 function nextUpView(el, d) {
   const next = nextTalk(d);
   const now = Date.now();
-  const soon = d.slots.filter((s) => s !== next && !s.cancelled && s.startDate.getTime() > now && TYPES[s.type].talk).slice(0, 4);
   const thisWeek = mondayOf(todayKey());
   const coffee = d.slots.find((s) => s.type === 'Coffee Cleaning' && mondayOf(s.start.slice(0, 10)) === thisWeek);
-  if (!next) { el.innerHTML = ''; return; }
-  // Without a title yet, the speaker is the headline.
-  const speaker = next.guest ? esc(next.guest) : personLinks(next.presenter, d);
-  const headline = next.cleanTitle || !speaker ? slotTitle(next) : speaker;
-  const subline = next.cleanTitle || !speaker ? slotPeople(next, d)
-    : `<span class="tba">Title to be announced</span>${next.tea.length ? `<span class="who"><span class="role">Tea</span> ${personLinks(next.tea, d, true)}</span>` : ''}`;
-  const portraits = next.guest ? '' : next.presenter.map((id) => d.peopleById.get(id)).filter((p) => p && photoOf(p))
-    .map((p) => `<a href="${personHref(p.id)}" aria-hidden="true" tabindex="-1">${avatar(p, 'avatar-lg')}</a>`).join('');
-  el.innerHTML = `
-    <div class="next-up">
-      <div class="next-main">
+  const talks = d.slots.filter((s) => TYPES[s.type].talk && !s.allDay && !s.cancelled);
+  const past = talks.filter((s) => s !== next && s.startDate.getTime() + 30 * 60e3 <= now).slice(-12);
+  const soon = talks.filter((s) => s !== next && s.startDate.getTime() > now && !(next && s.startDate < next.startDate)).slice(0, 4);
+  if (!next && !past.length) { el.innerHTML = ''; return; }
+  let hero = '';
+  if (next) {
+    // Without a title yet, the speaker is the headline.
+    const speaker = next.guest ? esc(next.guest) : personLinks(next.presenter, d);
+    const headline = next.cleanTitle || !speaker ? slotTitle(next) : speaker;
+    const subline = next.cleanTitle || !speaker ? slotPeople(next, d)
+      : `<span class="tba">Title to be announced</span>${next.tea.length ? `<span class="who"><span class="role">Tea</span> ${personLinks(next.tea, d, true)}</span>` : ''}`;
+    const portraits = next.guest ? '' : next.presenter.map((id) => d.peopleById.get(id)).filter((p) => p && photoOf(p))
+      .map((p) => `<a href="${personHref(p.id)}" aria-hidden="true" tabindex="-1">${avatar(p, 'avatar-lg')}</a>`).join('');
+    hero = `<div class="next-main">
         ${portraits ? `<div class="next-faces">${portraits}</div>` : ''}
         <p class="eyebrow"><span class="green-light"></span>Next up</p>
         <p class="next-when">${F.full.format(next.startDate)}, ${F.time.format(next.startDate)}</p>
         <p class="next-title">${headline}</p>
         <p class="next-meta">${badge(next.type)}${next.csnjc ? `<span class="badge t-csnjc"><span class="emoji" aria-hidden="true">${TYPE_EMOJI.CSNJC}</span>CSNJC</span>` : ''}${next.tentative ? '<span class="chip chip-tentative">Tentative</span>' : ''}</p>
         <p class="slot-people">${subline}</p>
-      </div>
-      <div class="next-side">
-        <p class="eyebrow">After that</p>
-        <ol class="mini-list">${soon.map((s) => `<li><span class="mini-when">${F.day.format(s.startDate)} ${F.date.format(s.startDate)}</span>${badge(s.type)}<span class="mini-who">${s.guest ? esc(s.guest) : personLinks(s.presenter, d, true) || slotTitle(s)}</span></li>`).join('')}</ol>
         ${coffee ? `<p class="coffee-line"><span class="role">Coffee this week</span> ${personLinks(coffee.tea, d, true) || '—'}</p>` : ''}
-      </div>
+      </div>`;
+  }
+  const item = (s, when) => {
+    const files = d.slidesBySlot.get(s.id) || [];
+    const who = s.guest ? esc(s.guest) : s.presenter.map((id) => esc(d.peopleById.get(id)?.name || '')).filter(Boolean).join(', ');
+    const mine = when === 'past' && mayAddSlides(s) === 'mine' && !files.length;
+    return `<li class="tl-item is-${when} t-${TYPES[s.type].cls}${files.length ? ' has-slides' : ''}">
+      <span class="tl-dot" aria-hidden="true"></span>
+      <a class="tl-link" href="${slotHref(s.id)}">
+        <span class="tl-date">${F.day.format(s.startDate)} ${F.date.format(s.startDate)}</span>
+        <span class="tl-kind"><span class="emoji" aria-hidden="true">${TYPE_EMOJI[s.csnjc ? 'CSNJC' : s.type] || ''}</span>${esc(TYPES[s.type].label)}</span>
+        <span class="tl-who">${who || '&nbsp;'}</span>
+        <span class="tl-title">${s.cleanTitle ? esc(s.cleanTitle) : `<span class="tba">${when === 'past' ? 'No title recorded' : 'Title to be announced'}</span>`}</span>
+      </a>
+      ${files.length ? `<div class="tl-files">${files.map((f) => slidesChip(f)).join('')}</div>`
+        : mine ? `<div class="tl-files"><button type="button" class="link-button slides-add" data-add-slides="${s.id}">Add your slides</button><span class="slides-status" role="status"></span></div>` : ''}
+    </li>`;
+  };
+  const track = [
+    ...past.map((s) => item(s, 'past')),
+    '<li class="tl-now" aria-label="Today"><span>Today</span></li>',
+    ...(next ? [item(next, 'next')] : []),
+    ...soon.map((s) => item(s, 'future')),
+  ].join('');
+  const withSlides = past.filter((s) => d.slidesBySlot.has(s.id)).length;
+  el.innerHTML = `
+    <div class="next-up${next ? '' : ' no-next'}">
+      ${hero}
+      <section class="timeline" aria-label="Talks before and after today">
+        <div class="tl-head"><p class="eyebrow">Talks${withSlides ? ` · <span class="tl-count">📄 ${withSlides} with slides</span>` : ''}</p>
+          <a class="tl-all" href="${href({ tab: 'past' }, 'v-schedule')}">All past talks and slides</a></div>
+        <ol class="tl-track">${track}</ol>
+      </section>
     </div>`;
+  // open at today, with the past to its left in view
+  requestAnimationFrame(() => {
+    const t = $('.tl-track', el), mark = $('.tl-now', el);
+    if (t && mark) t.scrollLeft = Math.max(0, mark.offsetLeft - t.clientWidth * 0.62);
+  });
 }
 
 const SCHEDULE_TABS = [
   { id: 'upcoming', label: 'Upcoming', filter: () => true },
+  { id: 'past', label: 'Past talks', past: true },
   { id: 'calendar', label: 'Calendar', calendar: true },
   { id: 'talks', label: 'Research & Tea Talks', filter: (s) => UNIT_WIDE.includes(s.type) },
   { id: 'mljc', label: 'MLJC', filter: (s) => s.type === 'MLJC' },
@@ -630,7 +776,7 @@ function tabsHtml(tabs, active, name) {
 }
 
 function scheduleView(el) {
-  const state = { tab: 'upcoming', q: '', past: false, month: todayKey().slice(0, 7) };
+  const state = { tab: SCHEDULE_TABS.some((t) => t.id === params.get('tab')) ? params.get('tab') : 'upcoming', q: '', past: false, slidesOnly: false, month: todayKey().slice(0, 7) };
   el.innerHTML = `
     <div class="view-bar">${tabsHtml(SCHEDULE_TABS, state.tab, 'Schedule views')}
       <div class="view-tools">${hooks.scheduleBar ? hooks.scheduleBar() : ''}
@@ -642,12 +788,13 @@ function scheduleView(el) {
     const d = loadData();
     el.querySelectorAll('[role=tab]').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === state.tab));
     const tab = SCHEDULE_TABS.find((t) => t.id === state.tab);
-    body.innerHTML = tab.calendar ? calendarHtml(d, state) : listHtml(d, state, tab.filter);
+    body.innerHTML = tab.calendar ? calendarHtml(d, state) : tab.past ? pastTalksHtml(d, state) : listHtml(d, state, tab.filter);
   };
   el.addEventListener('click', (e) => {
     const t = e.target.closest('[data-tab]');
     if (t) { state.tab = t.dataset.tab; state.past = false; draw(); return; }
     if (e.target.closest('[data-past]')) { state.past = !state.past; draw(); return; }
+    if (e.target.closest('[data-slides-only]')) { state.slidesOnly = !state.slidesOnly; draw(); return; }
     const nav = e.target.closest('[data-month]');
     if (nav) {
       const v = nav.dataset.month;
@@ -686,6 +833,32 @@ function listHtml(d, state, filter) {
   if (past.length) {
     html += `<button type="button" class="link-button" data-past aria-expanded="${state.past}">${state.past ? 'Hide' : 'Show'} past slots (${past.length})</button>`;
     if (state.past) html += `<ol class="slots slots-past">${past.map((s) => slotItem(s, d)).join('')}</ol>`;
+  }
+  return html;
+}
+
+// Past talks, newest first, by month, with their slides; slides of talks from before the site's data at the end
+function pastTalksHtml(d, state) {
+  const now = Date.now();
+  const talks = d.slots.filter((s) => TYPES[s.type].talk && !s.allDay && !s.cancelled && s.startDate.getTime() + 30 * 60e3 <= now && matches(s, state.q, d)
+    && (!state.slidesOnly || d.slidesBySlot.has(s.id))).reverse();
+  const older = d.slidesArchive.filter((f) => !state.q || [f.who, f.type, f.name].join(' ').toLowerCase().includes(state.q));
+  const count = d.slots.filter((s) => d.slidesBySlot.has(s.id)).length + d.slidesArchive.length;
+  let html = `<div class="past-bar"><button type="button" class="chip chip-toggle" data-slides-only aria-pressed="${state.slidesOnly}">📄 Only talks with slides</button>
+    <span class="muted">${count} talk${count === 1 ? '' : 's'} with slides. Speakers add theirs on their tea page, or by replying to the bot's email after the talk.</span></div>`;
+  let month = '';
+  for (const s of talks) {
+    const m = F.month.format(s.startDate);
+    if (m !== month) { html += `${month ? '</ol>' : ''}<h3 class="week-label">${esc(m)}</h3><ol class="slots slots-past">`; month = m; }
+    html += slotItem(s, d);
+  }
+  if (month) html += '</ol>';
+  if (!talks.length) html += `<p class="empty">${state.q || state.slidesOnly ? 'No past talk matches.' : 'No past talks yet.'}</p>`;
+  if (older.length) {
+    html += `<h3 class="week-label">Earlier slides</h3><ol class="slots slots-past">${older.map((f) => `<li class="slot t-${(TYPES[f.type] || { cls: 'other' }).cls}">
+      <time class="slot-when" datetime="${esc(f.date)}"><span class="when-day">${esc(f.date.slice(0, 4))}</span><span class="when-date">${F.date.format(keyDate(f.date))}</span></time>
+      <div class="slot-main"><div class="slot-head">${badge(f.type)}</div><div class="slot-title">${esc(f.who) || '<span class="tba">Speaker not recorded</span>'}</div>
+      <div class="slot-files">${slidesChip(f)}</div></div></li>`).join('')}</ol>`;
   }
   return html;
 }
@@ -932,7 +1105,7 @@ function slotView(el, d) {
     const dd = d || loadData();
     d = null;
     const s = dd.slots.find((x) => x.id === el.dataset.slotId);
-    el.innerHTML = s ? `<ol class="slots">${slotItem(s, dd, nextTalk(dd)?.id)}</ol>` : '<p class="empty">This slot has been removed.</p>';
+    el.innerHTML = s ? `<ol class="slots">${slotItem(s, dd, nextTalk(dd)?.id, true)}</ol>` : '<p class="empty">This slot has been removed.</p>';
     $('.slot-desc', el)?.setAttribute('open', '');
   };
   el.redraw = draw;
@@ -1052,9 +1225,10 @@ function signInPage({ notice = '' } = {}) {
 }
 
 function openHash() {
-  const id = decodeURIComponent(location.hash.slice(1)).replace(/-/g, '');
+  const raw = decodeURIComponent(location.hash.slice(1));
+  const id = raw.replace(/-/g, '');
   if (!id) return;
-  const el = document.getElementById(id);
+  const el = document.getElementById(raw) || document.getElementById(id);   // a view ("v-schedule") or a block
   if (!el) return;
   for (let d = el; d; d = d.parentElement?.closest('details')) if (d.tagName === 'DETAILS') d.open = true;
   el.scrollIntoView({ block: 'start' });

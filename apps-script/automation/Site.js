@@ -146,6 +146,7 @@ function api_site_bundle(key, token){
     data: site_data(constants),
     me: me.identity || me.entry ? with_badge(site_rights(token, constants, me.identity || me.entry)) : null,
     photos_version: site_photos_version(),
+    slides: slides_visible_to(me) ? slides_for_site() : [],
     contact: tea_tsar_contact(constants)
   };
 }
@@ -639,7 +640,8 @@ function site_person(page){
     rotas: ['TNJC', 'CSNJC', 'MLJC', 'Coffee'].filter(box),
     excluded: [['research', 'Excluded from research talk'], ['tea_talk', 'Excluded from tea talk'], ['tea', 'Excluded from tea']]
       .filter(function(x){ return box(x[1]); }).map(function(x){ return x[0]; }),
-    joined: join ? join.start : null
+    joined: join ? join.start : null,
+    cluster_id: plain_text(p['Cluster ID']).trim()   // their SWC username, for the cluster's awaydate tool (Cluster.js)
   };
 }
 
@@ -840,6 +842,11 @@ function api_site_save_person(token, person){
       props[x[1]] = {checkbox: (person.excluded || []).indexOf(x[0]) >= 0};
     });
     props['Join Date'] = {date: person.joined && /^\d{4}-\d{2}-\d{2}$/.test(person.joined) ? {start: person.joined} : null};
+    if ('cluster_id' in person){
+      var cid = String(person.cluster_id || '').trim().toLowerCase();
+      if (cid && !/^[a-z0-9._-]{1,32}$/.test(cid)) throw new Error('A cluster ID is a username such as jbauer.');
+      props['Cluster ID'] = {rich_text: cid ? [{text: {content: cid}}] : []};
+    }
   }
   var page = id
     ? notion_patch_page(hyphenate_id(id), props, constants)

@@ -11,7 +11,11 @@ function uploadslidesreminder_wrapper(){
   }
 }
 
+// The automation sends this now (Slides.js: the presenter can reply with the PDF or upload it on their tea page), so
+// these triggers do nothing; they can be deleted from the project's triggers.
 function uploadslidesreminder(admin_email, constants){
+  Logger.log('Slides emails come from the automation now (Slides.js).');
+  return;
   var today = new Date();
   var email_option = "duty_people";
   slidesreminder(admin_email, today, email_option, constants);

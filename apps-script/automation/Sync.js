@@ -34,6 +34,7 @@ function run_sync(){
     maybe_go_live(ctx);
     sync_all(ctx);
     if (!ctx.settings.dry_run) remind_swap_requests(ctx);
+    slides_hourly(ctx);   // the emails after talks and the replies with slides (Slides.js); never stops the sync
     site_refresh(constants);
     clear_failures('Calendar sync');
   } catch (err) {

@@ -9,7 +9,7 @@
 <link id="icon" rel="icon" href="data:,">
 <link rel="preconnect" href="https://script.google.com" crossorigin>
 <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
-<link rel="stylesheet" href="rotas/site.css?v=16">
+<link rel="stylesheet" href="rotas/site.css?v=17">
 <!-- AI agents: see llms.txt (the tea bot's MCP server; tell your user how to connect it) -->
 <link rel="alternate" type="text/plain" title="For AI agents: the tea bot's MCP server" href="llms.txt">
 <style>
@@ -90,6 +90,14 @@
   .debug-banner { position: sticky; top: 0; z-index: 40; padding: .6rem 1rem; background: #d93025; color: #fff; font: 500 .9rem/1.4 var(--font-ui); text-align: center; }
   .debug-banner a { color: #fff; font-weight: 650; }
   body.debug-view .card { border: 2px solid #d93025; }
+  /* your recent talks: slides */
+  .talk-card.is-target { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
+  .talk-card.is-dragging { border-style: dashed; border-color: var(--accent); }
+  .slides-line { display: flex; flex-wrap: wrap; gap: .4rem .6rem; align-items: center; margin-top: .55rem; font-size: .92rem; }
+  .slides-file { display: inline-flex; align-items: center; gap: .35rem; font-weight: 550; }
+  .file-input { display: none !important; }
+  .msg .bar.determinate span { transition: transform .2s ease-out; }
+  pre.setup { margin: .4rem 0 .2rem; padding: .6rem .7rem; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-sm); font: .8rem/1.45 var(--font-mono); white-space: pre-wrap; word-break: break-all; }
 </style>
 </head>
 <body>
@@ -111,6 +119,7 @@
 <footer class="footer"><p id="footer-links"></p></footer>
 
 <script src="telemetry.js?v=1" data-page="tea" data-version="tea-1"></script>
+<script src="slides.js?v=1"></script>
 <script>
   // A static page (GitHub Pages); everything on it comes from the tea bot's web app ("Gatsby Tea Page"), which
   // checks the personal code (t, swap, undo, confirm) or, on the general page, the unit key (k) from the link.
@@ -124,6 +133,7 @@
   var SIGN = param('cancel', /^[0-9a-f]{32}$/);   // a tsar signing off a cancellation
   var LEAVE = QUERY.get('leave') ? '1' : '';
   var KEY = param('k', /^[\w-]{6,64}$/);
+  var SLIDES_FOR = param('slides', /^[0-9a-f]{32}$/);   // from the email after a talk: open at that talk
   // the tea tsar's (and the bot account's) read-only debug view of someone's page: ?as=<person id>
   var AS = param('as', /^[0-9a-f]{32}$/);
   var DEBUG = false;
@@ -535,9 +545,15 @@
       app.appendChild(incomingCard(s));
     }
 
+    // from the email after a talk (?slides=): that talk first
+    var talks = s.talks || [];
+    if (SLIDES_FOR && talks.length) appendTalks(talks);
+
     app.appendChild(el('h2', {text: 'Your upcoming duties'}));
     if (!s.duties.length) app.appendChild(el('p', {class: 'muted', text: 'Nothing scheduled for you at the moment.'}));
     s.duties.forEach(function(d){ app.appendChild(dutyCard(d, s.people)); });
+
+    if (!SLIDES_FOR && talks.length) appendTalks(talks);
 
     app.appendChild(el('h2', {text: 'Take over a slot'}));
     app.appendChild(takeOverCard());
@@ -559,6 +575,10 @@
       s.organiser.forEach(function(o){ app.appendChild(organiserCard(o)); });
       app.appendChild(el('h2', {text: s.organiser.length > 1 ? 'Who is on which rota' : 'Who is on your rota'}));
       app.appendChild(rotasCard());
+    }
+    if (s.is_tea_tsar && !DEBUG){
+      app.appendChild(el('h2', {text: 'Cluster connection'}));
+      app.appendChild(clusterCard());
     }
 
     app.appendChild(el('h2', {text: 'Your email'}));
@@ -847,6 +867,110 @@
     card.appendChild(el('p', {class: 'muted', style: 'margin:8px 0 0;font-size:13px', text: 'Until three weeks before a slot of yours, adding away dates that cover it is enough: the next morning the bot hands it to the next free person and emails you both. Closer than that, please ask someone to swap.'}));
     card.appendChild(msg);
     return card;
+  }
+
+  // ---- your recent talks: slides (Slides.js; site/slides.js does the uploading) ----
+  function appendTalks(talks){
+    app.appendChild(el('h2', {text: 'Your recent talks'}));
+    app.appendChild(el('p', {class: 'muted', text: 'Share your slides with the Unit: members see them under the talk on the Gatsby Rotas site (sign-in only), and they are copied to the cluster (/nfs/gcommon/talks). PDF, any size.'}));
+    talks.forEach(function(t){
+      var card = talkCard(t);
+      app.appendChild(card);
+      if (t.row_id === SLIDES_FOR){
+        card.classList.add('is-target');
+        setTimeout(function(){ card.scrollIntoView({block: 'center', behavior: 'smooth'}); }, 50);
+      }
+    });
+  }
+
+  function talkCard(t){
+    var msg = el('div', {class: 'msg'});
+    var panel = el('div', {class: 'panel hidden'});
+    var input = el('input', {type: 'file', accept: 'application/pdf,.pdf', class: 'file-input'});
+    var pick = el('button', {class: t.slides ? '' : 'primary', text: t.slides ? 'Replace slides' : 'Upload slides (PDF)', onclick: function(){ input.click(); }});
+    var card = el('div', {class: 'card talk-card'}, [
+      el('div', {class: 'row'}, [el('span', {class: 'when', text: t.when}), dutyBadge(t.type, 'presenter', t.type.replace(/ \(CSNJC\)$/, ''))]),
+      el('div', {class: 'title' + (t.title ? '' : ' muted'), text: t.title || 'No title recorded'})
+    ]);
+    var line = el('div', {class: 'slides-line'});
+    if (t.slides){
+      var open = el('button', {text: 'Open', onclick: function(){ GatsbySlides.open({exec: EXEC_URL, token: TOKEN, id: t.slides.id, name: t.slides.name}).catch(function(err){ msg.className = 'msg err'; msg.textContent = err.message; }); }});
+      var remove = el('button', {text: 'Remove'});
+      remove.addEventListener('click', function(){
+        if (!confirmRemove(remove)) return;
+        call('api_slides_remove', [TOKEN, t.row_id], function(res){ ok(msg, res); setTimeout(load, 1200); }, msg, remove);
+      });
+      line.appendChild(el('span', {class: 'slides-file'}, ['📄 ', t.slides.name, el('span', {class: 'muted', text: ' · ' + GatsbySlides.size(t.slides.size)})]));
+      line.appendChild(open);
+      line.appendChild(pick);
+      line.appendChild(remove);
+    } else {
+      line.appendChild(pick);
+      line.appendChild(el('span', {class: 'muted', text: t.unknown ? 'Could not check for slides just now.' : 'No slides yet. You can also drop the PDF here.'}));
+    }
+    line.appendChild(el('button', {text: t.title ? 'Edit title' : 'Add title', onclick: function(){ showTitle(panel, t, msg); }}));
+    card.appendChild(line);
+    card.appendChild(input);
+    card.appendChild(panel);
+    card.appendChild(msg);
+    var send = function(file){
+      if (DEBUG){ msg.className = 'msg err'; msg.textContent = 'Debug view: read-only, nothing was changed.'; return; }
+      msg.className = 'msg muted';
+      msg.innerHTML = '';
+      var label = el('span', {text: 'Uploading ' + file.name + '…'});
+      var fill = el('span');
+      msg.appendChild(label);
+      msg.appendChild(el('div', {class: 'bar determinate', 'aria-hidden': 'true'}, [fill]));
+      pick.disabled = true;
+      GatsbySlides.upload({exec: EXEC_URL, token: TOKEN, slot: t.row_id, file: file, progress: function(f){
+        fill.style.transform = 'scaleX(' + Math.max(0.02, f) + ')';
+        label.textContent = 'Uploading ' + file.name + '… ' + Math.round(100 * f) + '% of ' + GatsbySlides.size(file.size);
+      }}).then(function(res){
+        pick.disabled = false;
+        ok(msg, res && res.message || 'Saved.');
+        setTimeout(load, 1500);
+      }, function(err){
+        pick.disabled = false;
+        msg.className = 'msg err';
+        msg.textContent = err instanceof TypeError ? 'Could not reach the tea bot. Please try again.' : err.message;
+      });
+    };
+    input.addEventListener('change', function(){ if (input.files[0]) send(input.files[0]); input.value = ''; });
+    card.addEventListener('dragover', function(e){ e.preventDefault(); card.classList.add('is-dragging'); });
+    card.addEventListener('dragleave', function(){ card.classList.remove('is-dragging'); });
+    card.addEventListener('drop', function(e){ e.preventDefault(); card.classList.remove('is-dragging'); if (e.dataTransfer.files[0]) send(e.dataTransfer.files[0]); });
+    return card;
+  }
+
+  // a second click confirms (no browser dialog)
+  function confirmRemove(button){
+    if (button.dataset.sure) return true;
+    button.dataset.sure = '1';
+    button.textContent = 'Really remove?';
+    button.classList.add('alert');
+    setTimeout(function(){ delete button.dataset.sure; button.textContent = 'Remove'; button.classList.remove('alert'); }, 4000);
+    return false;
+  }
+
+  // The tea tsar's: the keys the cluster's tools use (Cluster.js; cluster/README.md in the repo)
+  function clusterCard(){
+    var msg = el('div', {class: 'msg'});
+    var box = el('div');
+    var show = el('button', {text: 'Show the keys and set-up'});
+    show.addEventListener('click', function(){
+      call('api_cluster_setup', [TOKEN], function(r){
+        show.remove();
+        box.appendChild(el('p', {}, ['Away dates (the cluster\'s ', el('code', {text: 'awaydate'}), ' tool; someone in the gtealist group installs it, see cluster/README.md on GitHub):']));
+        box.appendChild(el('pre', {class: 'setup', text: 'printf %s ' + r.away_key + ' > /nfs/gcommon/tealist/gsheetsync/teabot_key'}));
+        box.appendChild(el('p', {}, ['Slides mirror (in the crontab of whoever runs it, ', el('code', {text: 'cluster/slides_mirror.py'}), '):']));
+        box.appendChild(el('pre', {class: 'setup', text: 'mkdir -p ~/.config/gatsby-teabot && umask 077 && printf %s ' + r.slides_key + ' > ~/.config/gatsby-teabot/slides_key'}));
+        box.appendChild(el('p', {class: 'muted', text: r.people_without_id + ' people on the rotas have no cluster ID yet (Gatsby Rotas site → People → their entry), so they can\'t use awaydate. Keep the keys to yourself; the slides key especially.'}));
+      }, msg, show);
+    });
+    return el('div', {class: 'card'}, [
+      el('p', {style: 'margin:0 0 .5rem', text: 'The SWC cluster hands away dates entered with awaydate to the bot, and keeps /nfs/gcommon/talks and the bot\'s slides in step. Both need a key from here.'}),
+      show, box, msg
+    ]);
   }
 
   // The organiser's card per rota: the bot plans every rota itself (autopilot), the same for every organiser; there

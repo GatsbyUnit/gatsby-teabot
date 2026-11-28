@@ -411,7 +411,7 @@ function sync_away_date_sheets(swc_cluster_bot_email, people, admin_email, notio
       new_sheet.getRange('H2').setValue(notion_url);
       new_sheet.getRange('J2').setValue(cluster_id);
       if ( email!== false ) { new_file.addEditor(email); }
-      new_file.addEditor(swc_cluster_bot_email); /* this is so that people can still update from the cluster */
+      // (the cluster's awaydate tool no longer writes to the sheets itself: it goes through the bot, Cluster.js)
       update_away_date_sheet_url(notion_id, new_file.getUrl(), admin_email, notion_token, constants); 
     }
   }
@@ -632,4 +632,22 @@ function update_away_date_sheet_url(notion_id, url, admin_email, notion_token, c
   if ( results === false ){ 
     send_tsar_email(admin_email, 'SyncPeople: Failed to update away date url for notion_id ' + notion_id, 'The away-date sheet link could not be saved for this person; the response is in the Cron Jobs log.', constants);
   }
+}
+// Once the cluster's awaydate tool goes through the bot (cluster/README.md), the old cluster service account (constants
+// row 6) needs no access to the away-dates sheets any more; its key lies readable on the cluster. Run this once from the
+// editor: it takes that account off every sheet in the away-dates folder and logs how many.
+function remove_cluster_service_account(){
+  var constants = get_global_constants();
+  var account = String(constants['swc_cluster_bot_email'] || '').trim().toLowerCase();
+  if (!account) throw new Error('No cluster service account in the constants sheet (row 6).');
+  var files = DriveApp.getFolderById(constants['away_dates_folder_id']).getFiles(), n = 0, seen = 0;
+  while (files.hasNext()){
+    var f = files.next();
+    seen++;
+    if (f.getEditors().some(function(u){ return String(u.getEmail()).toLowerCase() === account; })){
+      f.removeEditor(account);
+      n++;
+    }
+  }
+  Logger.log('Took ' + account + ' off ' + n + ' of ' + seen + ' away-dates sheets.');
 }

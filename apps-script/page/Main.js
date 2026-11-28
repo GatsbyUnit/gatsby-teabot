@@ -6,7 +6,7 @@
 // project must contain only doGet, doPost and these thin wrappers. All logic lives in "Gatsby Tea Automation", used
 // as the library TeaBot; each api_* function there checks the visitor's personal code or the unit key.
 
-const PAGE_PARAMS = {t: /^[0-9a-f]{40}$/, confirm: /^[0-9a-f]{32}$/, swap: /^[0-9a-f]{32}$/, undo: /^[0-9a-f]{32}$/, cancel: /^[0-9a-f]{32}$/, leave: /^1$/, k: /^[\w-]{6,64}$/};
+const PAGE_PARAMS = {t: /^[0-9a-f]{40}$/, confirm: /^[0-9a-f]{32}$/, swap: /^[0-9a-f]{32}$/, undo: /^[0-9a-f]{32}$/, cancel: /^[0-9a-f]{32}$/, leave: /^1$/, slides: /^[0-9a-f]{32}$/, k: /^[\w-]{6,64}$/};
 
 function doGet(e){
   var p = (e && e.parameter) || {};
@@ -85,6 +85,14 @@ function api_site_access(token){ return TeaBot.api_site_access(token); }
 function api_site_save_access(token, entry){ return TeaBot.api_site_save_access(token, entry); }
 function api_site_remove_access(token, id){ return TeaBot.api_site_remove_access(token, id); }
 function api_debug_state(token, person_id){ return TeaBot.api_debug_state(token, person_id); }
+// talk slides (Slides.js) and the SWC cluster (Cluster.js)
+function api_slides_start(token, slot_id, size){ return TeaBot.api_slides_start(token, slot_id, size); }
+function api_slides_chunk(token, code, offset, data){ return TeaBot.api_slides_chunk(token, code, offset, data); }
+function api_slides_remove(token, slot_id){ return TeaBot.api_slides_remove(token, slot_id); }
+function api_site_slides(key, token, id, offset){ return TeaBot.api_site_slides(key, token, id, offset); }
+function api_cluster_setup(token){ return TeaBot.api_cluster_setup(token); }
+function api_cluster_away(key, cluster_id, ranges, dry){ return TeaBot.api_cluster_away(key, cluster_id, ranges, dry); }
+function api_slides_mirror(key, op, a, b, c){ return TeaBot.api_slides_mirror(key, op, a, b, c); }
 // anonymous diagnostics from both pages (site/telemetry.js)
 function api_telemetry(batch){ return TeaBot.api_telemetry(batch); }
 

@@ -875,7 +875,8 @@
       ${all ? `<div class="row"><label>Name<input class="title-input" name="name" value="${esc(p.name || '')}" required></label>
         <label>Position<select name="position"${isNew ? ' required' : ''}><option value=""></option>${(o.positions || []).map((x) => `<option${x === p.position ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
         <label>Joined<input type="date" name="joined" value="${esc(p.joined || '')}"${isNew ? ' required' : ''}></label></div>
-        <label>Email<input type="email" name="email" autocomplete="off" placeholder="${isNew ? 'name@example.com' : esc(p.email_hint || 'no address yet')}"><span class="field-hint">${emailHint}</span></label>`
+        <label>Email<input type="email" name="email" autocomplete="off" placeholder="${isNew ? 'name@example.com' : esc(p.email_hint || 'no address yet')}"><span class="field-hint">${emailHint}</span></label>
+        <label>Cluster ID<input name="cluster_id" autocomplete="off" pattern="[A-Za-z0-9._\-]{1,32}" value="${esc(p.cluster_id || '')}" placeholder="SWC username, e.g. jbauer"><span class="field-hint">Lets them enter away dates with the cluster's awaydate tool.</span></label>`
     : `<strong>${esc(p.name)}</strong>`}
       ${tsar ? `<div class="row">${mine.map((r) => `<label class="check"><input type="checkbox" name="rota" value="${r}"${(p.rotas || []).includes(r) ? ' checked' : ''}> ${r}</label>`).join('')}</div>` : ''}
       ${all ? `<div class="row"><span class="muted">Exempt from</span>${EXEMPT.map(([k, l]) => `<label class="check"><input type="checkbox" name="excluded" value="${k}"${(isNew || (p.excluded || []).includes(k)) ? ' checked' : ''}> ${l}</label>`).join('')}</div>
@@ -912,7 +913,7 @@
       const f = form.elements;
       const checked = (name) => [...form.querySelectorAll(`[name="${name}"]:checked`)].map((x) => x.value);
       const person = { ...p, rotas: [...(p.rotas || []).filter((r) => !(all || me.people.includes(r))), ...checked('rota')] };
-      if (all) Object.assign(person, { name: f.name.value.trim(), position: f.position.value, joined: f.joined.value || null, excluded: checked('excluded'), active: f.active.checked, email: f.email.value.trim() });
+      if (all) Object.assign(person, { name: f.name.value.trim(), position: f.position.value, joined: f.joined.value || null, excluded: checked('excluded'), active: f.active.checked, email: f.email.value.trim(), cluster_id: f.cluster_id.value.trim() });
       const leaving = all && p.id && p.active && !person.active;
       const err = $('.error', form);
       const button = $('[type=submit]', form);
