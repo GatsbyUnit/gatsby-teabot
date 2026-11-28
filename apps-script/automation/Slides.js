@@ -585,5 +585,6 @@ function slides_hourly(ctx){
 // Run once from the editor after deploying the Gmail permission (28 Nov 2026), so Google asks to allow it; the hourly
 // sync can't run until then.
 function authorize_slides(){
-  Logger.log('Gmail: ' + gmail_api('get', 'profile').emailAddress + '; slides folder: ' + slides_root().getUrl());
+  Logger.log('Gmail API: ' + gmail_api('get', 'profile').emailAddress);
+  Logger.log('Drive API: ' + drive_list(slides_root().getId()).length + ' files at the top of ' + slides_root().getUrl());
 }
