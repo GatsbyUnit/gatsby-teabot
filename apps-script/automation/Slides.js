@@ -127,6 +127,7 @@ function slides_entry(dir, f){
   return {id: String(f.id), dir: dir, type: slides_type_of(dir), date: m[1] + '-' + m[2] + '-' + m[3],
           who: String(m[4] || '').replace(/_/g, ' ').trim(), name: String(f.name),
           slot: (String(f.description || '').match(/slot:([0-9a-f]{32})/) || [])[1] || '',
+          from_cluster: /added by the cluster/.test(String(f.description || '')),
           size: Number(f.size || 0), md5: String(f.md5Checksum || ''), added: String(f.createdTime || '')};
 }
 
@@ -378,10 +379,12 @@ function slides_ask(row, person, ctx){
   PropertiesService.getScriptProperties().setProperty(SLIDES_REQ_PREFIX + code, JSON.stringify({slot: row.id, person: person.id, at: Date.now()}));
   var link = slides_page_link(person.id, row.id, ctx);
   var what = {'Research Talk': 'research talk', 'Tea Talk': 'tea talk'}[row.type] || 'talk';
+  var name = slides_name(row, ctx.people, row.presenter_ids.length > 1 ? person.id : null);
   var blocks = [
     'Thank you for your ' + what + ' today! If you are happy to share your slides with the Unit (**PDF only**, please), either',
     {items: ['**reply to this email** with the PDF attached (up to about ' + SLIDES.mail_mb + ' MB), or',
              '**upload the PDF on your tea page**, any size: [Upload my slides](' + link + ')']},
+    'Any file name will do: the bot renames it to **' + name + '** (the date and your name, as on the cluster).',
     'Members see them under your talk on the Gatsby Rotas site (sign-in only), and they are copied to the cluster (/nfs/gcommon/talks/' + SLIDES.dirs[row.type] + '). You can replace or remove them on your tea page at any time.'
   ];
   if (!row.title) blocks.push('Your talk has no title on the site yet: you can add it there too.');

@@ -43,6 +43,7 @@ const fake = http.createServer((req, res) => {
       else if (fn === 'api_slides_start') result = { code: 'u'.repeat(32), chunk: 4, name: 'n.pdf' };
       else if (fn === 'api_slides_chunk') result = args[2] + Buffer.from(args[3], 'base64').length >= 12 ? { done: true, message: 'Saved as n.pdf.' } : { got: args[2] + 4 };
       else if (fn === 'api_site_set_cluster_ids') result = { set: args[1], skipped: [] };
+      else if (fn === 'api_site_talks') result = [{ id: '7'.repeat(32), type: 'Tea Talk', title: 'Thought experiments in ethics', start: '2024-02-29T15:30:00+00:00', presenter: ['b'.repeat(32)], tea: [], guest: '', csnjc: false, d: 0 }];
       else if (fn === 'api_site_set_rota') result = args[2].concat(args[3]).map((id) => ({ ...people.find((p) => p.id === id) }));
       else if (fn === 'api_state') result = { name: 'Lena Weber', duties: [], people: [{}], badge: {} };
       else { ok = false; error = 'Exception: Only the TNJC tsar can do that.'; }
@@ -136,6 +137,8 @@ fake.listen(0, '127.0.0.1', async () => {
     assert.deepStrictEqual(calls.filter((c) => c[0] === 'api_slides_chunk').map((c) => c[1][2]), [0, 4, 8]);
     require('fs').writeFileSync(pdf, 'PK not a pdf');
     assert.ok((await s.tool('upload_slides', { slot_id: '1'.repeat(32), file: pdf })).error);
+    const old = (await s.tool('past_talks', { person: 'Nikolai Petrov' })).json;
+    assert.deepStrictEqual(old.map((x) => [x.date, x.title, x.speakers]), [['2024-02-29', 'Thought experiments in ethics', ['Nikolai Petrov']]]);
     calls.length = 0;
     await s.tool('set_cluster_ids', { ids: [{ person: 'Nikolai Petrov', cluster_id: 'npetrov' }] });
     assert.deepStrictEqual(calls.find((c) => c[0] === 'api_site_set_cluster_ids')[1][1], [{ id: 'b'.repeat(32), cluster_id: 'npetrov' }]);

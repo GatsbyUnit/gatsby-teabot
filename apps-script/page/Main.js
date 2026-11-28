@@ -72,6 +72,8 @@ function api_site_sign_in(code){ return TeaBot.api_site_sign_in(code); }
 function api_site_sign_in_token(token){ return TeaBot.api_site_sign_in_token(token); }
 function api_site_bundle(key, token){ return TeaBot.api_site_bundle(key, token); }
 function api_site_edit_page(token, slug, ops){ return TeaBot.api_site_edit_page(token, slug, ops); }
+function api_site_talks(key, token){ return TeaBot.api_site_talks(key, token); }
+function api_site_slot(key, token, id){ return TeaBot.api_site_slot(key, token, id); }
 function api_site_save_slot(token, slot){ return TeaBot.api_site_save_slot(token, slot); }
 function api_site_delete_slot(token, id){ return TeaBot.api_site_delete_slot(token, id); }
 function api_site_cancel_slot(token, id, reason, options){ return TeaBot.api_site_cancel_slot(token, id, reason, options); }

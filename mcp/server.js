@@ -313,6 +313,21 @@ const TOOLS = [
   { name: 'slides', description: 'Members: the talk slides the bot keeps (on the site under each talk and in Past talks), newest first, with their talk. Filters: person (a speaker, name or id), type (Research Talk, Tea Talk, MLJC, TNJC, External Seminar), from/to (YYYY-MM-DD), query (title, speaker or file name).',
     inputSchema: obj({ person: str, type: str, from: str, to: str, query: str }),
     run: async (a) => slidesList(await data(), a) },
+  { name: 'past_talks', description: 'Members: every talk since 2004 (research and tea talks, journal clubs, external seminars, leaving teas), newest first, with speakers and whether slides are kept. Filters: person (a speaker, name or id), type, from/to (YYYY-MM-DD), query (title or speaker); at most 200 (limit).',
+    inputSchema: obj({ person: str, type: str, from: str, to: str, query: str, limit: { type: 'number' } }),
+    run: async (a) => {
+      const b = await data();
+      const older = (await again('api_site_talks', '', TOKEN)) || [];
+      const today = londonDay(), who = a.person ? personId(b, a.person) : '', q = String(a.query || '').toLowerCase();
+      const talkTypes = ['Research Talk', 'Tea Talk', 'External Seminar', 'Leaving Tea', 'MLJC', 'TNJC'];
+      const recent = b.data.schedule.filter((s) => talkTypes.includes(s.type) && s.start.slice(0, 10) < today && !CANCELLED_TITLE_RE.test(s.title));
+      const slides = slidesList(b);
+      return [...recent.reverse(), ...older].filter((s) => (!who || s.presenter.includes(who)) && (!a.type || s.type.toLowerCase() === String(a.type).toLowerCase())
+        && (!a.from || s.start.slice(0, 10) >= a.from) && (!a.to || s.start.slice(0, 10) <= a.to)
+        && (!q || [s.title, s.guest, ...names(b, s.presenter)].join(' ').toLowerCase().includes(q)))
+        .slice(0, Math.min(Number(a.limit) || 50, 200))
+        .map((s) => ({ date: s.start.slice(0, 10), type: s.type, title: s.title, speakers: s.guest ? [s.guest] : names(b, s.presenter), slot_id: s.id,
+          slides: slides.filter((f) => f.slot_id === s.id || (!f.slot_id && f.date === s.start.slice(0, 10) && f.type === s.type)).map((f) => f.id) })); } },
   { name: 'download_slides', description: 'Members: save talk slides as PDFs on this computer: one (id from slides), or every one matching the slides filters (all: true for the whole archive). Into dir (default ~/Downloads/Gatsby talk slides), named as on the cluster (YYYY-MM-DD_Name.pdf); a file of that name and size already there is skipped.',
     inputSchema: obj({ id: str, all: bool, person: str, type: str, from: str, to: str, query: str, dir: str }),
     run: async (a) => {

@@ -40,7 +40,8 @@ Keeps `/nfs/gcommon/talks` and the bot's "Talk slides" folder in step, hourly: s
 a reply to the bot's email after a talk) are copied to the cluster; PDFs put on the cluster the old way (scp into
 `Research/`, `Tea/`, `MLJC/`, `TNJC/`, named `YYYY-MM-DD_Name.pdf`) go to the bot, so the Gatsby Rotas site shows
 them; slides a speaker removed on the bot are deleted on the cluster too. Nothing else is ever deleted, and a file
-deleted on the cluster stays on the bot. The first run sends the existing archive, ten files an hour.
+deleted on the cluster stays on the bot. The first run sends the whole existing archive. (Slides added on the bot can
+have any file name: the bot renames them; files copied in by hand need the YYYY-MM-DD_Name.pdf form.)
 
 It runs from the crontab of someone in the `gtalks` group (for now Jan Bauer, `jbauer`, on u435d):
 

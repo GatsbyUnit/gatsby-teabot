@@ -32,7 +32,7 @@ STATE_FILE = os.path.expanduser('~/.cache/gatsby-teabot/slides_mirror.json')
 NAME_RE = re.compile(r'^(\d{4})[-_](\d{2})[-_](\d{2})(?:[_ -]+(.*?))?\.pdf$', re.I)  # as SLIDES_NAME_RE in Slides.js
 SAFE_RE = re.compile(r'^[\w.\- ]+$')
 MAX_BYTES = 200 * 1024 * 1024
-UPLOADS_PER_RUN = 10   # the first run has the whole archive to send; the next runs finish it
+UPLOADS_PER_RUN = 200  # enough for the whole archive in the first run (about 60 files in Nov 2026)
 SETTLE_SECONDS = 600   # a file changed in the last ten minutes may still be arriving
 DRY = '--dry-run' in sys.argv
 

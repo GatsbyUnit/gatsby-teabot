@@ -204,7 +204,7 @@ function cache_get_big(key){
 function site_forget(what){
   var cache = CacheService.getScriptCache();
   if (what === 'pages') cache.remove('site:pages');
-  if (what === 'data'){ cache.remove('site:data'); cache.remove(PEOPLE_CACHE_KEY); }
+  if (what === 'data'){ cache.remove('site:data'); cache.remove('site:talks'); cache.remove(PEOPLE_CACHE_KEY); }
 }
 
 // The rota data is kept for a little over an hour and rebuilt by the hourly sync, so visitors rarely wait for
@@ -215,7 +215,7 @@ function site_refresh(constants){
 }
 
 function site_stale(){
-  try { CacheService.getScriptCache().remove('site:data'); } catch (err) { /* it expires anyway */ }
+  try { var c = CacheService.getScriptCache(); c.remove('site:data'); c.remove('site:talks'); } catch (err) { /* it expires anyway */ }
 }
 
 // ---- the pages ----
@@ -590,6 +590,41 @@ function site_data(constants, fresh){
   };
   cache_put_big('site:data', data, SITE.data_ttl);
   return data;
+}
+
+// Every talk before the site's own data (SITE.history_days), back to the first in the rota data (2004), newest first,
+// for browsing past talks on the site (Schedule → Past talks) and the MCP's past_talks: [{id, type, title, start, presenter,
+// tea, guest, csnjc, d (1: has a description; api_site_slot gives it)}]. Cached for six hours; dropped on every change.
+const SITE_TALK_TYPES = ['Research Talk', 'Tea Talk', 'External Seminar', 'Leaving Tea', 'MLJC', 'TNJC'];
+
+function api_site_talks(key, token){
+  var constants = get_global_constants();
+  if (!site_visitor(key, token, constants)) return null;
+  var hit = cache_get_big('site:talks');
+  if (hit) return hit;
+  var before = fmt_iso_date(add_days(start_of_today(), -SITE.history_days));
+  var out = notion_query(constants['notion_talk_db_id'], {property: 'Date', date: {before: before}}, [{property: 'Date', direction: 'descending'}], constants)
+    .map(site_slot)
+    .filter(function(s){ return s.start && SITE_TALK_TYPES.indexOf(s.type) >= 0 && !is_cancelled_title(s.title) && !site_placeholder(s); })
+    .map(function(s){ return {id: s.id, type: s.type, title: s.title, start: s.start, presenter: s.presenter, tea: s.tea, guest: s.guest, csnjc: s.csnjc, d: s.description ? 1 : 0}; });
+  cache_put_big('site:talks', out, 6 * 3600);
+  return out;
+}
+
+// The old calendar has slots that were never talks: closures, retreats, conferences, interviews, the SWC tea hour, an
+// "External Seminar" without a name. With nobody presenting and such a title (or none), they are left out.
+const SITE_PLACEHOLDER_RE = /^\s*$|clos(ure|ed)|holiday|break|retreat|review|interview|nips|neurips|cosyne|icml|workshop|computing week|swc ?tea|^swc$|^just tea$|olympics|run-?up|deadline|^external seminars?$|no (talk|seminar)s?/i;
+function site_placeholder(s){
+  return !s.presenter.length && !s.guest && SITE_PLACEHOLDER_RE.test(s.title);
+}
+
+// one slot in full (an old talk's description)
+function api_site_slot(key, token, id){
+  var constants = get_global_constants();
+  if (!site_visitor(key, token, constants)) return null;
+  id = normalise_id(String(id || ''));
+  if (!/^[0-9a-f]{32}$/.test(id)) throw new Error('Unknown slot.');
+  return site_slot(notion_get_page(hyphenate_id(id), constants));
 }
 
 // {person id: their registered address, half hidden}: shown to everyone signed in, as on the tea page's name list

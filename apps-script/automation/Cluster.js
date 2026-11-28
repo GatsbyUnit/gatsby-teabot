@@ -283,7 +283,8 @@ function cluster_put(path, size){
   var day = date[1] + '-' + date[2] + '-' + date[3];
   var rows = notion_query(constants['notion_talk_db_id'], {and: [{property: 'Type', select: {equals: type}}, {property: 'Date', date: {equals: day}}]}, null, constants);
   var slot = rows.length === 1 ? normalise_id(rows[0].id) : '';
-  // the talk has slides on the bot already (its speaker uploaded them): the cluster's older copy would only double them
-  if (slides_index().some(function(e){ return slot ? e.slot === slot : e.dir === dir && e.date === day; })) return {skip: 'its talk has slides on the bot already'};
+  // its speaker added slides on the bot already: the cluster's copy would only double them (other files from the cluster
+  // for the same talk, e.g. of a second speaker, still come)
+  if (slides_index().some(function(e){ return !e.from_cluster && (slot ? e.slot === slot : e.dir === dir && e.date === day); })) return {skip: 'its speaker added slides on the bot already'};
   return slides_begin(dir, name, size, {slot: slot, by: 'cluster', who: 'the cluster (/nfs/gcommon/talks)', whole: false});
 }

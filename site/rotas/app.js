@@ -96,7 +96,7 @@ class SignedOut extends Error {}
 
 // Now and then Google never delivers the bot's answer to one call (the bot was done in seconds; asking again
 // works). Calls that only read are asked again after READ_PATIENCE_MS, twice; changes are never sent twice.
-const READS = new Set(['api_site_bundle', 'api_site_photos', 'api_site_people', 'api_site_access', 'api_page_icon']);
+const READS = new Set(['api_site_bundle', 'api_site_photos', 'api_site_people', 'api_site_access', 'api_page_icon', 'api_site_talks', 'api_site_slot']);
 const READ_PATIENCE_MS = 15e3;
 
 // each attempt also goes to the anonymous diagnostics (telemetry.js): the call's name, time and outcome
@@ -290,20 +290,38 @@ history.scrollRestoration = 'manual';
 // ---------- data ----------
 
 let data = null;
+let olderTalks = null, olderAsking = null;
+
+// every talk before the site's own data, back to 2004 (asked for once, when needed)
+function loadOlder() {
+  if (olderTalks) return Promise.resolve(olderTalks);
+  return (olderAsking ||= (async () => {
+    const s = session();
+    if (!s) throw new SignedOut();
+    olderTalks = (await api('api_site_talks', s.key, s.token)) || [];
+    data = null;
+    return olderTalks;
+  })().finally(() => { olderAsking = null; }));
+}
+
 function loadData() {
   if (data) return data;
   const d = bundle.data;
   const people = new Map(d.people.map((p) => [p.id, p]));
   // cancelled titles, also misspelt (canceled, cancelld, canclled, cancellation…), "called off", "No TNJC/talk/tea…"; same pattern as the bot's is_cancelled_title
   const CANCELLED_TITLE_RE = /\bcan?c+[ae]?l+(?:e?d|ation|ing)?\b|\bcalled\s+off\b|\bno\s+(?:tnjc|mljc|csnjc|jc|talk|research\s+talk|tea|seminar|journal\s+club)\b/i;
-  const slots = d.schedule.filter((s) => TYPES[s.type]).map((s) => ({
+  const slot = (s) => ({
     ...s,
     startDate: new Date(s.start.length === 10 ? s.start + 'T00:00:00' : s.start),
     allDay: s.start.length === 10,
     tentative: /\[[^\]]*tentative\]/i.test(s.title),
     cancelled: CANCELLED_TITLE_RE.test(s.title),
     cleanTitle: s.title.replace(/\[[^\]]*tentative\]/ig, '').trim(),
-  })).sort((a, b) => a.startDate - b.startDate);
+  });
+  const slots = d.schedule.filter((s) => TYPES[s.type]).map(slot).sort((a, b) => a.startDate - b.startDate);
+  // talks before the site's own data, once asked for (Past talks, an old slot's page, a person's page): api_site_talks
+  const older = (olderTalks || []).filter((s) => TYPES[s.type]).map((s) => slot({ end: null, description: '', water_filter: false, ...s, old: true }))
+    .sort((a, b) => a.startDate - b.startDate);
   const pageIds = new Map(Object.values(bundle.pages).map((p) => [p.id, p.slug]));
   const blockPages = new Map();
   const walk = (blocks, slug) => (blocks || []).forEach((b) => { blockPages.set(b.id, slug); walk(b.children, slug); });
@@ -313,14 +331,14 @@ function loadData() {
   const slidesBySlot = new Map();
   const slidesArchive = [];
   const byDay = new Map();
-  for (const s of slots) if (!s.cancelled) byDay.set(`${s.type}|${s.start.slice(0, 10)}`, byDay.get(`${s.type}|${s.start.slice(0, 10)}`) || s);
-  const byId = new Map(slots.map((s) => [s.id, s]));
+  for (const s of [...older, ...slots]) if (!s.cancelled) byDay.set(`${s.type}|${s.start.slice(0, 10)}`, byDay.get(`${s.type}|${s.start.slice(0, 10)}`) || s);
+  const byId = new Map([...older, ...slots].map((s) => [s.id, s]));
   for (const f of bundle.slides || []) {
     const s = (f.slot && byId.get(f.slot)) || (!f.slot && byDay.get(`${f.type}|${f.date}`));
     if (s) slidesBySlot.set(s.id, [...(slidesBySlot.get(s.id) || []), f]);
     else slidesArchive.push(f);
   }
-  return (data = { ...d, slots, peopleById: people, pageIds, blockPages, slidesBySlot, slidesArchive });
+  return (data = { ...d, slots, older, peopleById: people, pageIds, blockPages, slidesBySlot, slidesArchive });
 }
 
 const can = {
@@ -593,6 +611,20 @@ function sessionKeys() {
   return { key: s?.key || '', token: s?.token || '' };
 }
 
+// an old talk's description, when its Details are opened
+const descriptions = new Map();
+document.addEventListener('toggle', async (e) => {
+  const det = e.target;
+  if (!det.matches?.('details[data-lazy-desc]') || !det.open || det.dataset.loaded) return;
+  det.dataset.loaded = '1';
+  const id = det.dataset.lazyDesc, p = det.querySelector('p');
+  try {
+    if (!descriptions.has(id)) { const k = sessionKeys(); descriptions.set(id, (await api('api_site_slot', k.key, k.token, id))?.description || ''); }
+    p.className = '';
+    p.innerHTML = linkify(descriptions.get(id)) || '<span class="muted">No details recorded.</span>';
+  } catch (err) { p.textContent = err.message; delete det.dataset.loaded; }
+}, true);
+
 document.addEventListener('click', (e) => {
   const open = e.target.closest('[data-slides]');
   if (open) {
@@ -665,7 +697,8 @@ function slotItem(s, d, nextId, full = false) {
       <div class="slot-title">${slotTitle(s)}</div>
       <div class="slot-people">${slotPeople(s, d)}</div>
       ${slidesLine(s, d, full)}
-      ${s.description ? `<details class="slot-desc"><summary>Details</summary><p>${linkify(s.description)}</p></details>` : ''}
+      ${s.description ? `<details class="slot-desc"><summary>Details</summary><p>${linkify(s.description)}</p></details>`
+        : s.d ? `<details class="slot-desc" data-lazy-desc="${s.id}"><summary>Details</summary><p class="muted">Getting the details…</p></details>` : ''}
     </div>
   </li>`;
 }
@@ -776,7 +809,8 @@ function tabsHtml(tabs, active, name) {
 }
 
 function scheduleView(el) {
-  const state = { tab: SCHEDULE_TABS.some((t) => t.id === params.get('tab')) ? params.get('tab') : 'upcoming', q: '', past: false, slidesOnly: false, month: todayKey().slice(0, 7) };
+  const state = { tab: SCHEDULE_TABS.some((t) => t.id === params.get('tab')) ? params.get('tab') : 'upcoming', q: (params.get('q') || '').trim().toLowerCase(),
+    kind: 'all', past: false, slidesOnly: false, month: todayKey().slice(0, 7) };
   el.innerHTML = `
     <div class="view-bar">${tabsHtml(SCHEDULE_TABS, state.tab, 'Schedule views')}
       <div class="view-tools">${hooks.scheduleBar ? hooks.scheduleBar() : ''}
@@ -789,12 +823,33 @@ function scheduleView(el) {
     el.querySelectorAll('[role=tab]').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === state.tab));
     const tab = SCHEDULE_TABS.find((t) => t.id === state.tab);
     body.innerHTML = tab.calendar ? calendarHtml(d, state) : tab.past ? pastTalksHtml(d, state) : listHtml(d, state, tab.filter);
+    if (tab.past && !olderTalks) loadOlder().then(() => { if (state.tab === 'past') draw(); }).catch((err) => console.error(err));
   };
+  // a year opened by hand: drawn then, and kept open
+  body.addEventListener('toggle', (e) => {
+    const det = e.target.closest?.('details.past-year');
+    if (!det || e.target !== det) return;
+    const y = det.dataset.year;
+    if (det.open) {
+      state.openYears?.add(y);
+      const box = $('.past-year-body', det);
+      if (!box.innerHTML) box.innerHTML = yearHtml(loadData(), state.byYear.get(y) || []);
+    } else state.openYears?.delete(y);
+  }, true);
   el.addEventListener('click', (e) => {
     const t = e.target.closest('[data-tab]');
     if (t) { state.tab = t.dataset.tab; state.past = false; draw(); return; }
     if (e.target.closest('[data-past]')) { state.past = !state.past; draw(); return; }
     if (e.target.closest('[data-slides-only]')) { state.slidesOnly = !state.slidesOnly; draw(); return; }
+    const kind = e.target.closest('[data-kind]');
+    if (kind) { state.kind = kind.dataset.kind; draw(); return; }
+    const jump = e.target.closest('[data-year-jump]');
+    if (jump) {
+      e.preventDefault();
+      const det = $(`#past-${jump.dataset.yearJump}`, el);
+      if (det) { det.open = true; det.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+      return;
+    }
     const all = e.target.closest('[data-download-all]');
     if (all && !all.disabled) {
       all.disabled = true;
@@ -813,6 +868,7 @@ function scheduleView(el) {
       draw();
     }
   });
+  $('input', el).value = params.get('q') || '';
   $('input', el).addEventListener('input', (e) => { state.q = e.target.value.trim().toLowerCase(); draw(); });
   el.redraw = draw;
   draw();
@@ -844,29 +900,69 @@ function listHtml(d, state, filter) {
   return html;
 }
 
-// Past talks, newest first, by month, with their slides; slides of talks from before the site's data at the end
-function pastTalksHtml(d, state) {
+// Past talks: every talk since 2004 (the site's data and, once fetched, the older ones), newest first, a section per
+// year (opened on demand), months inside; kinds, search, "only with slides", and a zip of the slides listed.
+const PAST_KINDS = [
+  { id: 'all', label: 'All' },
+  { id: 'research', label: 'Research talks', types: ['Research Talk'] },
+  { id: 'tea', label: 'Tea talks', types: ['Tea Talk'] },
+  { id: 'jc', label: 'Journal clubs', types: ['MLJC', 'TNJC'] },
+  { id: 'external', label: 'External seminars', types: ['External Seminar'] },
+  { id: 'leaving', label: 'Leaving teas', types: ['Leaving Tea'] },
+];
+
+function pastTalks(d, state) {
   const now = Date.now();
-  const talks = d.slots.filter((s) => TYPES[s.type].talk && !s.allDay && !s.cancelled && s.startDate.getTime() + 30 * 60e3 <= now && matches(s, state.q, d)
-    && (!state.slidesOnly || d.slidesBySlot.has(s.id))).reverse();
-  const older = d.slidesArchive.filter((f) => !state.q || [f.who, f.type, f.name].join(' ').toLowerCase().includes(state.q));
-  const count = d.slots.filter((s) => d.slidesBySlot.has(s.id)).length + d.slidesArchive.length;
-  // what "Download" takes: the slides of the talks listed (search and filter apply)
-  state.download = [...talks.flatMap((s) => d.slidesBySlot.get(s.id) || []), ...older];
-  const bytes = state.download.reduce((n, f) => n + (f.size || 0), 0);
-  let html = `<div class="past-bar"><button type="button" class="chip chip-toggle" data-slides-only aria-pressed="${state.slidesOnly}">📄 Only talks with slides</button>
-    ${state.download.length ? `<button type="button" class="chip chip-toggle" data-download-all>⬇ Download ${state.q ? 'these' : 'all'}: ${state.download.length} PDF${state.download.length === 1 ? '' : 's'}, ${GatsbySlides.size(bytes)} (zip)</button><span class="slides-status" role="status"></span>` : ''}
-    <span class="muted">${count} talk${count === 1 ? '' : 's'} with slides. Speakers add theirs (<strong>PDF only</strong>) on their tea page, or by replying to the bot's email after the talk.</span></div>`;
-  let month = '';
-  for (const s of talks) {
+  const kind = PAST_KINDS.find((k) => k.id === state.kind) || PAST_KINDS[0];
+  const all = [...d.older, ...d.slots.filter((s) => TYPES[s.type].talk && !s.allDay && !s.cancelled && s.startDate.getTime() + 30 * 60e3 <= now)];
+  // a search finds the talk's title, kind, speakers or guest (not the tea people)
+  const hit = (s) => !state.q || [s.title, TYPES[s.type].label, s.guest, s.description, ...s.presenter.map((id) => d.peopleById.get(id)?.name || '')].join(' ').toLowerCase().includes(state.q);
+  const talks = all.filter((s) => (!kind.types || kind.types.includes(s.type)) && hit(s) && (!state.slidesOnly || d.slidesBySlot.has(s.id))).reverse();
+  const loose = d.slidesArchive.filter((f) => (!kind.types || kind.types.includes(f.type)) && (!state.q || [f.who, f.type, f.name].join(' ').toLowerCase().includes(state.q)));
+  return { all, talks, loose, filtered: kind.id !== 'all' || !!state.q || state.slidesOnly };
+}
+
+function yearHtml(d, list) {
+  let html = '', month = '';
+  for (const s of list) {
     const m = F.month.format(s.startDate);
-    if (m !== month) { html += `${month ? '</ol>' : ''}<h3 class="week-label">${esc(m)}</h3><ol class="slots slots-past">`; month = m; }
+    if (m !== month) { html += `${month ? '</ol>' : ''}<h4 class="week-label">${esc(m.replace(/ \d{4}$/, ''))}</h4><ol class="slots slots-past">`; month = m; }
     html += slotItem(s, d);
   }
-  if (month) html += '</ol>';
-  if (!talks.length) html += `<p class="empty">${state.q || state.slidesOnly ? 'No past talk matches.' : 'No past talks yet.'}</p>`;
-  if (older.length) {
-    html += `<h3 class="week-label">Earlier slides</h3><ol class="slots slots-past">${older.map((f) => `<li class="slot t-${(TYPES[f.type] || { cls: 'other' }).cls}">
+  return html + (month ? '</ol>' : '');
+}
+
+function pastTalksHtml(d, state) {
+  const { all, talks, loose, filtered } = pastTalks(d, state);
+  state.download = [...talks.flatMap((s) => d.slidesBySlot.get(s.id) || []), ...loose];
+  state.byYear = new Map();
+  for (const s of talks) {
+    const y = String(s.startDate.getFullYear());
+    if (!state.byYear.has(y)) state.byYear.set(y, []);
+    state.byYear.get(y).push(s);
+  }
+  const years = [...state.byYear.keys()];
+  // opened: the years opened by hand, else the latest; everything when a search or filter leaves few
+  if (!state.openYears) state.openYears = new Set(years.slice(0, 1));
+  const openAll = filtered && talks.length <= 300;
+  const bytes = state.download.reduce((n, f) => n + (f.size || 0), 0);
+  const withSlides = all.filter((s) => d.slidesBySlot.has(s.id)).length + d.slidesArchive.length;
+  const first = all.length ? all[0].startDate.getFullYear() : '';
+  let html = `<div class="past-bar">${PAST_KINDS.map((k) => `<button type="button" class="chip chip-toggle" data-kind="${k.id}" aria-pressed="${(state.kind || 'all') === k.id}">${esc(k.label)}</button>`).join('')}
+      <button type="button" class="chip chip-toggle" data-slides-only aria-pressed="${state.slidesOnly}">📄 Only with slides</button></div>
+    <div class="past-bar"><span class="muted">${talks.length} talk${talks.length === 1 ? '' : 's'}${filtered ? ' found' : ''}${first ? ` since ${first}` : ''}${olderTalks ? '' : ' (getting the years before…)'} · ${withSlides} with slides.
+      Speakers add theirs (<strong>PDF only</strong>, any file name: the bot renames them) on their tea page, or by replying to the bot's email after the talk.</span>
+      ${state.download.length ? `<button type="button" class="chip chip-toggle" data-download-all>⬇ Download ${filtered ? 'these' : 'all'}: ${state.download.length} PDF${state.download.length === 1 ? '' : 's'}, ${GatsbySlides.size(bytes)} (zip)</button><span class="slides-status" role="status"></span>` : ''}</div>`;
+  if (years.length > 1) html += `<nav class="year-jump" aria-label="Years">${years.map((y) => `<a href="#past-${y}" data-year-jump="${y}">${y}</a>`).join('')}</nav>`;
+  for (const y of years) {
+    const list = state.byYear.get(y), open = openAll || state.openYears.has(y);
+    const n = list.filter((s) => d.slidesBySlot.has(s.id)).length;
+    html += `<details class="past-year" id="past-${y}" data-year="${y}"${open ? ' open' : ''}><summary><span class="past-year-label">${y}</span>
+      <span class="muted">${list.length} talk${list.length === 1 ? '' : 's'}${n ? ` · 📄 ${n}` : ''}</span></summary><div class="past-year-body">${open ? yearHtml(d, list) : ''}</div></details>`;
+  }
+  if (!talks.length) html += `<p class="empty">${filtered ? 'No past talk matches.' : olderTalks ? 'No past talks yet.' : 'Getting the past talks…'}</p>`;
+  if (loose.length) {
+    html += `<h3 class="week-label">Slides without a talk in the rota data</h3><ol class="slots slots-past">${loose.map((f) => `<li class="slot t-${(TYPES[f.type] || { cls: 'other' }).cls}">
       <time class="slot-when" datetime="${esc(f.date)}"><span class="when-day">${esc(f.date.slice(0, 4))}</span><span class="when-date">${F.date.format(keyDate(f.date))}</span></time>
       <div class="slot-main"><div class="slot-head">${badge(f.type)}</div><div class="slot-title">${esc(f.who) || '<span class="tba">Speaker not recorded</span>'}</div>
       <div class="slot-files">${slidesChip(f)}</div></div></li>`).join('')}</ol>`;
@@ -1069,7 +1165,10 @@ async function renderPerson(id) {
   const mine = d.slots.filter((s) => s.presenter.includes(id) || s.tea.includes(id));
   const today = todayKey();
   const upcoming = mine.filter((s) => s.start.slice(0, 10) >= today);
-  const past = mine.filter((s) => s.start.slice(0, 10) < today).reverse().slice(0, 12);
+  const pastAll = [...d.older.filter((s) => s.presenter.includes(id) || s.tea.includes(id)), ...mine.filter((s) => s.start.slice(0, 10) < today)];
+  const past = pastAll.slice().reverse().slice(0, 12);
+  const talksGiven = pastAll.filter((s) => s.presenter.includes(id) && TYPES[s.type].talk && !s.cancelled).length;
+  if (!olderTalks) loadOlder().then(() => { if (params.get('person') === id) redraw(); }).catch(() => {});
   const facts = [
     p.position && `<div><dt>Position</dt><dd>${esc(p.position)}</dd></div>`,
     p.joined && `<div><dt>Joined</dt><dd>${esc(fmt({ month: 'long', year: 'numeric' }).format(new Date(p.joined + 'T12:00:00Z')))}</dd></div>`,
@@ -1088,6 +1187,7 @@ async function renderPerson(id) {
       ${upcoming.length ? `<ol class="slots">${upcoming.map((x) => slotItem(x, d, nextTalk(d)?.id)).join('')}</ol>` : '<p class="empty">Nothing scheduled.</p>'}
       ${isMember() ? `<p class="hint">Away, or need to swap? Use <a href="${esc(teaLink)}">${s?.person === id ? 'your' : 'the'} tea page</a>.</p>` : ''}
       ${past.length ? `<h2>Recently</h2><ol class="slots slots-past">${past.map((x) => slotItem(x, d)).join('')}</ol>` : ''}
+      ${talksGiven ? `<p class="hint"><a href="${href({ tab: 'past', q: p.name }, 'v-schedule')}">All ${talksGiven} talk${talksGiven === 1 ? '' : 's'} by ${esc(p.name.split(' ')[0])}${olderTalks ? '' : ' so far'} in Past talks</a></p>` : ''}
     </article>`;
   footerMeta();
 }
@@ -1098,7 +1198,9 @@ async function renderSlot(id) {
   const main = $('#main');
   main.className = 'page page-slot';
   await loadBundle();
-  const s = loadData().slots.find((x) => x.id === id);
+  const find = () => loadData().slots.find((x) => x.id === id) || loadData().older.find((x) => x.id === id);
+  let s = find();
+  if (!s && !olderTalks) { await waitFor(loadOlder(), 'Getting the past talks…', 6000); s = find(); }
   if (!s) return notFound();
   document.title = `${TYPES[s.type].label}, ${F.date.format(s.startDate)} · Gatsby Rotas`;
   main.innerHTML = `<header class="page-head"><p class="crumbs"><a href="${pageHref('home')}">Gatsby Rotas</a> › <a href="${pageHref('home', 'v-schedule')}">Schedule</a></p>
@@ -1115,7 +1217,7 @@ function slotView(el, d) {
   const draw = () => {
     const dd = d || loadData();
     d = null;
-    const s = dd.slots.find((x) => x.id === el.dataset.slotId);
+    const s = dd.slots.find((x) => x.id === el.dataset.slotId) || dd.older.find((x) => x.id === el.dataset.slotId);
     el.innerHTML = s ? `<ol class="slots">${slotItem(s, dd, nextTalk(dd)?.id, true)}</ol>` : '<p class="empty">This slot has been removed.</p>';
     $('.slot-desc', el)?.setAttribute('open', '');
   };

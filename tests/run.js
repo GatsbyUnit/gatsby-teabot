@@ -561,7 +561,7 @@ t('site: every write drops the site copy of the data, reads keep it', () => {
     assert.deepStrictEqual(removed, []);
     REAL.notion_request('patch', 'pages/x', {}, {});
     REAL.notion_request('post', 'pages', {}, {});
-    assert.deepStrictEqual(removed, ['site:data', 'site:data']);
+    assert.deepStrictEqual(removed, ['site:data', 'site:talks', 'site:data', 'site:talks']);
   } finally { store_request = saved[0]; CacheService = saved[1]; }
 });
 t('site: a rota tsar can only tick their own rota on people, and only edit their own slots', () => {
@@ -885,7 +885,7 @@ t('store: the Cron Jobs get Notion-like answers from the sheet, and their change
     assert.strictEqual(body.results[0].properties.Title.title.length >= 0, true);
     var patched = store_fetch('https://api.notion.com/v1/pages/22222222-2222-2222-2222-222222222222', {method: 'patch', payload: JSON.stringify({properties: {CSNJC: {checkbox: true}}})});
     assert.strictEqual(patched.getResponseCode(), 200);
-    assert.deepStrictEqual(removed, ['site:data']);
+    assert.deepStrictEqual(removed, ['site:data', 'site:talks']);
     store_cache = null;
     assert.strictEqual(notion_get_page('22222222222222222222222222222222', get_global_constants()).properties.CSNJC.checkbox, true);
     assert.strictEqual(store_fetch('https://api.notion.com/v1/pages/99999999999999999999999999999999', {method: 'get'}).getResponseCode(), 500);
@@ -1826,6 +1826,12 @@ t('cluster away dates: key, person by cluster ID, a backup before the change, an
     get_global_constants = saved.gc; get_settings = saved.gs; tea_page_link_for = saved.tp; __props = {};
   }
 });
+t('past talks: placeholders of the old calendar are left out, real talks kept', () => {
+  var S = (title, o) => Object.assign({title: title, presenter: [], guest: ''}, o);
+  ['UCL closure', 'SWC Tea Hour', 'NIPS run-up', 'Internal retreat, no talks', 'External Seminar', 'Bank holiday', '', 'PhD Interviews', 'Cosyne'].forEach(x => assert.ok(site_placeholder(S(x)), x));
+  ['External Seminar: Bert Kappen', 'How does academic age influence creativity?'].forEach(x => assert.ok(!site_placeholder(S(x)), x));
+  assert.ok(!site_placeholder(S('', {presenter: ['a']})) && !site_placeholder(S('NIPS', {guest: 'G'})));
+});
 t('cluster slides: what the mirror may add from the cluster', () => {
   var saved = {idx: slides_index, rm: slides_removed, nq: notion_query, begin: slides_begin, gc: get_global_constants};
   slides_index = () => [{dir: 'Tea', name: '2026-11-05_Jakub.pdf', slot: 's5', date: '2026-11-05'}];
@@ -1840,7 +1846,11 @@ t('cluster slides: what the mirror may add from the cluster', () => {
     assert.ok(/already there/.test(cluster_put('Tea/2026-11-05_Jakub.pdf', 5).skip));
     assert.ok(/removed/.test(cluster_put('Tea/2026-10-01_Gone.pdf', 5).skip));
     rows = [{id: 's5'}];
-    assert.ok(/has slides/.test(cluster_put('Tea/2026-11-05_Jakub_Old.pdf', 5).skip));
+    assert.ok(/speaker added slides/.test(cluster_put('Tea/2026-11-05_Jakub_Old.pdf', 5).skip));
+    slides_index = () => [{dir: 'Tea', name: '2026-11-05_Jakub.pdf', slot: 's5', date: '2026-11-05', from_cluster: true}];
+    assert.ok(!cluster_put('Tea/2026-11-05_Second_Speaker.pdf', 5).skip);   // another file from the cluster for the same talk
+    begun.length = 0;
+    slides_index = () => [{dir: 'Tea', name: '2026-11-05_Jakub.pdf', slot: 's5', date: '2026-11-05'}];
     rows = [{id: 's6'}];
     cluster_put('Tea/2026-11-12_Ada.pdf', 5);
     rows = [];

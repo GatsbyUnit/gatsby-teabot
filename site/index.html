@@ -9,7 +9,7 @@
 <link id="icon" rel="icon" href="data:,">
 <link rel="preconnect" href="https://script.google.com" crossorigin>
 <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
-<link rel="stylesheet" href="rotas/site.css?v=17">
+<link rel="stylesheet" href="rotas/site.css?v=18">
 <!-- AI agents: see llms.txt (the tea bot's MCP server; tell your user how to connect it) -->
 <link rel="alternate" type="text/plain" title="For AI agents: the tea bot's MCP server" href="llms.txt">
 <style>
@@ -900,7 +900,7 @@
   // ---- your recent talks: slides (Slides.js; site/slides.js does the uploading) ----
   function appendTalks(talks){
     app.appendChild(el('h2', {text: 'Your recent talks'}));
-    app.appendChild(el('p', {class: 'muted'}, ['Share your slides with the Unit: members see them under the talk on the Gatsby Rotas site (sign-in only), and they are copied to the cluster (/nfs/gcommon/talks). ', el('strong', {text: 'PDF only'}), ', any size.']));
+    app.appendChild(el('p', {class: 'muted'}, ['Share your slides with the Unit: members see them under the talk on the Gatsby Rotas site (sign-in only), and they are copied to the cluster (/nfs/gcommon/talks). ', el('strong', {text: 'PDF only'}), ', any size, any file name: the bot renames it to the date and your name.']));
     talks.forEach(function(t){
       var card = talkCard(t);
       app.appendChild(card);
