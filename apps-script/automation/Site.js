@@ -216,7 +216,11 @@ function site_refresh(constants){
 }
 
 function site_stale(){
-  try { CacheService.getScriptCache().remove('site:data'); } catch (err) { /* it expires anyway */ }
+  try {
+    var cache = CacheService.getScriptCache();
+    cache.remove('site:data');
+    cache.remove(PEOPLE_CACHE_KEY);   // the People table may have changed
+  } catch (err) { /* both are checked again anyway */ }
 }
 
 // ---- the pages ----
@@ -235,12 +239,14 @@ function site_pages_sheet(){
   return sheet;
 }
 
-// {slug: {id, slug, title, icon, saved, by, blocks}}, from the sheet (cached for five minutes)
+// {slug: {id, slug, title, icon, saved, by, blocks}}, from the sheet: kept in the cache while it hasn't changed
+// (SheetCache.js; without its version, for five minutes); fresh reads it now
 function site_pages(fresh){
-  if (!fresh){
-    var cached = cache_get_big('site:pages');
-    if (cached) return cached;
-  }
+  if (fresh) sheet_forget('site:pages');
+  return sheet_cached('site:pages', [bot_sheet_ids().pages], read_site_pages, 300);
+}
+
+function read_site_pages(){
   var sheet = site_pages_sheet();
   var last = sheet.getLastRow(), width = sheet.getLastColumn();
   var out = {};
@@ -253,7 +259,6 @@ function site_pages(fresh){
                    blocks: json ? JSON.parse(json) : []};
     });
   }
-  cache_put_big('site:pages', out, 300);
   return out;
 }
 
@@ -923,7 +928,7 @@ function api_site_save_person(token, person){
 // The registered email in the identity sheet: their row, or a new one in the first empty row (the Cron Jobs' sync
 // reads column A down to the first gap, and keeps rows whose address names an active person). Returns the old one.
 function site_set_email(id, name, email, constants){
-  var ident = identity_rows(constants);
+  var ident = identity_rows(constants, true);
   var mine = ident.rows.filter(function(r){ return r.id === id; })[0];
   var old = mine ? mine.email : '';
   if (mine){
@@ -933,6 +938,7 @@ function site_set_email(id, name, email, constants){
     var at = gap ? gap.row : ident.rows.length + 2;
     ident.sheet.getRange(at, 1, 1, TOKEN_COL).setValues([[site_url(get_settings()) + '?person=' + id, name, email, '']]);
   }
+  identity_changed();
   CacheService.getScriptCache().remove(PEOPLE_CACHE_KEY);
   return old;
 }

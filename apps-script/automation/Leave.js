@@ -100,9 +100,9 @@ function leave_tea_system(ctx, how, by){
       'Was this not you, or do you want to come back? Reply to this email and the tea tsar will put you back.'
     ], ctx.constants, {reply_to: tsar});
   }
-  var ident = identity_rows(ctx.constants);
+  var ident = identity_rows(ctx.constants, true);
   var mine = ident.rows.filter(function(r){ return r.id === me.id; })[0];
-  if (mine) ident.sheet.getRange(mine.row, 3, 1, 2).setValues([['', '']]);   // email, tea-page code
+  if (mine){ ident.sheet.getRange(mine.row, 3, 1, 2).setValues([['', '']]); identity_changed(); }   // email, tea-page code
   list_todo(list_moves(list_person(me, {email: email}), list_person(me, {active: false})), ctx.constants, me.name + ' has left the Gatsby tea system.');
   CacheService.getScriptCache().remove(PEOPLE_CACHE_KEY);
   identity_token_cache = null;

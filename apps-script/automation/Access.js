@@ -12,7 +12,7 @@
 const ACCESS_TAB = 'Site access';
 const ACCESS_HEADER = ['Id', 'Name', 'Email', 'Role', 'Person', 'Token', 'Added', 'Added by'];
 const ACCESS_ROLES = ['Reader', 'Unit admin'];
-const ACCESS_CACHE_KEY = 'access:v1';
+const ACCESS_CACHE_KEY = 'access:v2';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 var access_cache = null;
 
@@ -28,23 +28,23 @@ function access_sheet(){
   return sheet;
 }
 
-// [{row, id, name, email, role, person, token, added, by}]: read once per run, and kept for ten minutes, as every
-// visit to the site asks (site_rights)
+// [{row, id, name, email, role, person, token, added, by}]: read once per run, and kept in the cache while the rota
+// data sheet hasn't changed (SheetCache.js; without its version, for ten minutes), as every visit to the site asks
+// (site_rights). Changes read it again after access_forget(), so their row numbers are exact.
 function access_entries(){
   if (access_cache) return access_cache;
-  var cache = CacheService.getScriptCache();
-  var cached = cache.get(ACCESS_CACHE_KEY);
-  if (cached) return (access_cache = JSON.parse(cached));
+  return (access_cache = sheet_cached(ACCESS_CACHE_KEY, [bot_sheet_ids().store], read_access_entries, 600));
+}
+
+function read_access_entries(){
   var ss = store_spreadsheet();
   var sheet = ss ? ss.getSheetByName(ACCESS_TAB) : null;
   var last = sheet ? sheet.getLastRow() : 0;
   var values = last > 1 ? sheet.getRange(2, 1, last - 1, ACCESS_HEADER.length).getValues() : [];
-  access_cache = values.map(function(r, i){
+  return values.map(function(r, i){
     var s = function(k){ return String(r[k] == null ? '' : r[k]).trim(); };
     return {row: i + 2, id: s(0), name: s(1), email: s(2), role: s(3), person: s(4), token: s(5), added: s(6), by: s(7)};
   }).filter(function(e){ return /^[0-9a-f]{32}$/.test(e.id) && ACCESS_ROLES.indexOf(e.role) >= 0; });
-  try { cache.put(ACCESS_CACHE_KEY, JSON.stringify(access_cache), 600); } catch (e) { /* read again next time */ }
-  return access_cache;
 }
 
 function access_forget(){

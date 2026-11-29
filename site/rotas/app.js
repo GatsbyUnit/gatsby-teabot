@@ -150,7 +150,8 @@ function ask() {
     keep(b);
     bundleAt = at;
     if (b.me) await loadEditor();
-    await loadPhotos();
+    // the page doesn't wait for newer photos: people show with their initials until they come
+    loadPhotos().then((newer) => newer && redraw()).catch(() => {});
     return b;
   })().finally(() => { asking = null; }));
 }
@@ -484,23 +485,27 @@ function initials(name) {
   return [words[0], words.length > 1 && words[words.length - 1]].filter(Boolean).map((w) => Array.from(w)[0]).join('').toUpperCase();
 }
 
-// People's photos: the bot keeps them (api_site_photos), fetched again only when their version changes. 'none' or
-// none at all: no photo.
+// People's photos: the bot keeps them (api_site_photos), fetched again only when their version changes; until then
+// (a removed photo stays gone) people show with their initials. 'none' or none at all: no photo.
 const PHOTOS = 'gatsby-rotas-photos';
 let photos = {};
+let photosAsking = null;
 
-// true when newer photos arrived
-async function loadPhotos() {
+// true when newer photos arrived (or, when the bot could not be asked, the ones from before)
+function loadPhotos() {
   const version = bundle?.photos_version || '';
   const cached = store.get(PHOTOS);
-  if (cached && cached.version === version) { photos = cached.photos || {}; return false; }
-  if (!version) { photos = {}; return false; }
-  const s = session();
-  try {
-    const got = await api('api_site_photos', s.key, s.token);
-    if (got) { photos = got.photos || {}; store.set(PHOTOS, got); return true; }
-  } catch { photos = cached?.photos || {}; }
-  return false;
+  if (cached && cached.version === version) { photos = cached.photos || {}; return Promise.resolve(false); }
+  photos = {};
+  if (!version) return Promise.resolve(false);
+  return (photosAsking ||= (async () => {
+    const s = session();
+    try {
+      const got = await api('api_site_photos', s.key, s.token);
+      if (got) { photos = got.photos || {}; store.set(PHOTOS, got); return true; }
+    } catch { photos = cached?.photos || {}; return !!cached; }
+    return false;
+  })().finally(() => { photosAsking = null; }));
 }
 
 function photoOf(p) {

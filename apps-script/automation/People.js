@@ -1,12 +1,15 @@
 // People come from the People table of the rota data; registered emails come from the identity sheet
 // (column A = the person's address on the site, B = name, C = email), which the old Cron Jobs keep in sync.
 
-const PEOPLE_CACHE_KEY = 'people:v5';
+const PEOPLE_CACHE_KEY = 'people:v6';
 
+// Kept in the cache while neither the rota data nor the identity sheet changed (SheetCache.js); without their versions,
+// for five minutes.
 function load_people(constants){
-  var cache = CacheService.getScriptCache();
-  var cached = cache.get(PEOPLE_CACHE_KEY);
-  if (cached) return JSON.parse(cached);
+  return sheet_cached(PEOPLE_CACHE_KEY, [bot_sheet_ids().store, constants['identity_mapping_id']], function(){ return read_people(constants); }, 300);
+}
+
+function read_people(constants){
   // all people, inactive included, so that older slots still resolve to names
   var pages = notion_query(constants['notion_people_db_id'], null, null, constants);
   var emails = load_identity_emails(constants);
@@ -31,20 +34,13 @@ function load_people(constants){
       email: emails[id] ? emails[id].email : ''
     };
   });
-  try { cache.put(PEOPLE_CACHE_KEY, JSON.stringify(people), 300); } catch (e) { /* too big for the cache: just reload next time */ }
   return people;
 }
 
 // {person id: {email}} from the identity sheet (A = address with the id, C = email)
 function load_identity_emails(constants){
-  var values = SpreadsheetApp.openById(constants['identity_mapping_id']).getSheets()[0].getRange('A:C').getValues();
   var out = {};
-  for (var i = 1; i < values.length; i++){
-    if (!values[i][0]) continue;
-    var id = id_from_notion_url(values[i][0]);
-    var email = String(values[i][2]).trim();
-    if (id && email) out[id] = {email: email};
-  }
+  identity_rows(constants).rows.forEach(function(r){ if (r.id && r.email) out[r.id] = {email: r.email}; });
   return out;
 }
 

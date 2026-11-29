@@ -47,11 +47,33 @@ function const_book(){
   return const_book_cache || (const_book_cache = SpreadsheetApp.openById(CONST_SHEET_ID));
 }
 
-// column B of the first tab, read in one go (cell by cell took a round trip each) and once per run
+// What the bot reads from the constants book, in one go: column B of the first tab (the constants), the Automation tab
+// (settings) and the Automation reminders tab. Kept in the cache while the book hasn't changed (SheetCache.js).
+const CONST_CACHE_KEY = 'sheets:constants';
+var const_values_cache = null;
+
+function const_values(){
+  return const_values_cache || (const_values_cache = sheet_cached(CONST_CACHE_KEY, [CONST_SHEET_ID], function(){
+    var book = const_book();
+    var rows = function(name, width){
+      var sheet = book.getSheetByName(name);
+      return sheet && sheet.getLastRow() >= 2 ? sheet.getRange(2, 1, sheet.getLastRow() - 1, width).getValues() : [];
+    };
+    var first = book.getSheets()[0];
+    return {constants: first ? first.getRange(1, 2, 28, 1).getValues() : [], settings: rows(SETTINGS_TAB, 2), reminders: rows(REMINDERS_TAB, 5)};
+  }));
+}
+
+// after the bot wrote to the constants book
+function const_changed(){
+  const_values_cache = constants_cache = settings_cache = null;
+  sheet_forget(CONST_CACHE_KEY);
+}
+
 function get_global_constants(){
   if (!constants_cache){
-    var b = const_book().getSheets()[0].getRange(1, 2, 28, 1).getValues();
-    var row = function(n){ return b[n - 1][0]; };
+    var b = const_values().constants;
+    var row = function(n){ return b[n - 1] ? b[n - 1][0] : ''; };
     constants_cache = {
       'admin_email': row(2),
       'mljc_admin_email': row(3),
@@ -103,6 +125,7 @@ function set_setting(key, value){
   settings_cache = null;
   if (MACHINE_KEYS.indexOf(key) >= 0){
     PropertiesService.getScriptProperties().setProperty(key, String(value));
+    bot_sheet_ids_cache = null;
     return;
   }
   var sheet = ensure_settings_tabs().getSheetByName(SETTINGS_TAB);
@@ -110,21 +133,18 @@ function set_setting(key, value){
   var i = keys.indexOf(key);
   if (i < 0) throw new Error('Unknown setting ' + key);
   sheet.getRange(i + 1, 2).setValue(value);
+  const_changed();
 }
 
 function read_settings_tab(){
-  var sheet = const_book().getSheetByName(SETTINGS_TAB);
   var out = {};
-  if (!sheet || sheet.getLastRow() < 2) return out;
-  sheet.getRange(2, 1, sheet.getLastRow() - 1, 2).getValues().forEach(function(r){ if (r[0]) out[r[0]] = r[1]; });
+  const_values().settings.forEach(function(r){ if (r[0]) out[r[0]] = r[1]; });
   return out;
 }
 
 // rows of {month, day, type, subject, body}; blank rows ignored
 function read_reminders_tab(){
-  var sheet = const_book().getSheetByName(REMINDERS_TAB);
-  if (!sheet || sheet.getLastRow() < 2) return [];
-  return sheet.getRange(2, 1, sheet.getLastRow() - 1, 5).getValues()
+  return const_values().reminders
     .filter(function(r){ return r[0] && r[1] && r[3]; })
     .map(function(r){ return {month: Number(r[0]), day: Number(r[1]), type: String(r[2]).trim() || 'TNJC', subject: String(r[3]), body: String(r[4])}; });
 }
@@ -158,7 +178,7 @@ function ensure_settings_tabs(){
     rem.setColumnWidth(5, 620);
     DEFAULT_DATE_REMINDERS.forEach(function(r){ rem.appendRow([r.month, r.day, r.type, r.subject, r.body]); });
   }
-  settings_cache = null;
+  const_changed();
   return ss;
 }
 

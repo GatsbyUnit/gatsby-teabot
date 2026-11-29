@@ -10,18 +10,47 @@ const TOKEN_COL = 4;
 
 // ---- tokens ----
 
-function identity_rows(constants){
-  var sheet = SpreadsheetApp.openById(constants['identity_mapping_id']).getSheets()[0];
-  var last = sheet.getLastRow();
-  var values = last > 1 ? sheet.getRange(2, 1, last - 1, TOKEN_COL).getValues() : [];
-  return {sheet: sheet, rows: values.map(function(r, i){
-    return {row: i + 2, id: id_from_notion_url(r[0]), name: String(r[1]), email: String(r[2]).trim(), token: String(r[3]).trim()};
-  })};
+// The identity sheet (A = the person's address on the site, B = name, C = email, D = tea-page code): {sheet, rows}.
+// The rows come from the cache while the sheet hasn't changed (SheetCache.js); the sheet itself is opened only when
+// used. To write, pass fresh (row numbers must be exact then) and call identity_changed() after.
+const IDENTITY_CACHE_KEY = 'sheets:identity';
+var identity_rows_cache = null;   // {file, rows}, this run's
+
+function identity_rows(constants, fresh){
+  var file = String(constants['identity_mapping_id'] || '');
+  var sheet = null;
+  var open = function(){ return sheet || (sheet = SpreadsheetApp.openById(file).getSheets()[0]); };
+  var read = function(){
+    var s = open(), last = s.getLastRow();
+    var values = last > 1 ? s.getRange(2, 1, last - 1, TOKEN_COL).getValues() : [];
+    return values.map(function(r, i){
+      return {row: i + 2, id: id_from_notion_url(r[0]), name: String(r[1]), email: String(r[2]).trim(), token: String(r[3]).trim()};
+    });
+  };
+  var rows;
+  if (fresh){
+    rows = read();
+  } else {
+    if (!identity_rows_cache || identity_rows_cache.file !== file){
+      note_identity_file(file);
+      identity_rows_cache = {file: file, rows: sheet_cached(IDENTITY_CACHE_KEY, [file], read)};
+    }
+    rows = identity_rows_cache.rows.map(function(r){ return Object.assign({}, r); });
+  }
+  return {get sheet(){ return open(); }, rows: rows};
+}
+
+// after the bot wrote to the identity sheet
+function identity_changed(){
+  identity_rows_cache = null;
+  identity_token_cache = null;
+  sheet_forget(IDENTITY_CACHE_KEY);
 }
 
 function ensure_tokens(constants){
-  var ident = identity_rows(constants);
-  if (ident.sheet.getRange(1, TOKEN_COL).getValue() === '') ident.sheet.getRange(1, TOKEN_COL).setValue('Personal page token (tea bot)');
+  var ident = identity_rows(constants, true);
+  var heading = ident.sheet.getRange(1, TOKEN_COL).getValue() === '';
+  if (heading) ident.sheet.getRange(1, TOKEN_COL).setValue('Personal page token (tea bot)');
   var made = 0;
   ident.rows.forEach(function(r){
     if (r.id && r.email && !r.token){
@@ -29,6 +58,7 @@ function ensure_tokens(constants){
       made++;
     }
   });
+  if (heading || made) identity_changed();
   return made;
 }
 
@@ -423,11 +453,12 @@ function api_confirm_email(code){
   if (!raw) throw new Error('This confirmation link has expired or was already used.');
   var req = JSON.parse(raw);
   var constants = get_global_constants();
-  var ident = identity_rows(constants);
+  var ident = identity_rows(constants, true);
   var mine = ident.rows.filter(function(r){ return r.id === req.id; })[0];
   if (!mine) throw new Error('Your entry could not be found. Please ask the tea tsar.');
   var old_email = mine.email;
   ident.sheet.getRange(mine.row, 3).setValue(req.email);
+  identity_changed();
   CacheService.getScriptCache().remove('email:' + code);
   CacheService.getScriptCache().remove(PEOPLE_CACHE_KEY);
   var person = load_people(constants)[req.id];

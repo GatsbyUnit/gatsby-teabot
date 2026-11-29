@@ -11,7 +11,7 @@ var PropertiesService = { getScriptProperties: () => ({
   getProperty: k => (k in __props ? __props[k] : null), setProperty: (k, v) => { __props[k] = String(v); },
   getProperties: () => Object.assign({}, __props), deleteProperty: k => { delete __props[k]; } }) };
 var Logger = { log: () => {} };
-var SpreadsheetApp = { openById: () => ({ getSheetByName: () => null }) };
+var SpreadsheetApp = { openById: () => ({ getSheetByName: () => null, getSheets: () => [] }) };
 var UrlFetchApp = null;
 function UrlFetchApp_stub(fn){ UrlFetchApp = {fetch: fn}; }
 var Calendar = null;
@@ -561,7 +561,7 @@ t('site: every write drops the site copy of the data, reads keep it', () => {
     assert.deepStrictEqual(removed, []);
     REAL.notion_request('patch', 'pages/x', {}, {});
     REAL.notion_request('post', 'pages', {}, {});
-    assert.deepStrictEqual(removed, ['site:data', 'site:data']);
+    assert.deepStrictEqual(removed, ['site:data', PEOPLE_CACHE_KEY, 'site:data', PEOPLE_CACHE_KEY]);
   } finally { store_request = saved[0]; CacheService = saved[1]; }
 });
 t('site: a rota tsar can only tick their own rota on people, and only edit their own slots', () => {
@@ -893,7 +893,7 @@ t('store: the Cron Jobs get Notion-like answers from the sheet, and their change
     assert.strictEqual(body.results[0].properties.Title.title.length >= 0, true);
     var patched = store_fetch('https://api.notion.com/v1/pages/22222222-2222-2222-2222-222222222222', {method: 'patch', payload: JSON.stringify({properties: {CSNJC: {checkbox: true}}})});
     assert.strictEqual(patched.getResponseCode(), 200);
-    assert.deepStrictEqual(removed, ['site:data']);
+    assert.deepStrictEqual(removed, ['site:data', PEOPLE_CACHE_KEY]);
     store_cache = null;
     assert.strictEqual(notion_get_page('22222222222222222222222222222222', get_global_constants()).properties.CSNJC.checkbox, true);
     assert.strictEqual(store_fetch('https://api.notion.com/v1/pages/99999999999999999999999999999999', {method: 'get'}).getResponseCode(), 500);
@@ -978,6 +978,122 @@ t('site: big values go into the cache in pieces, ASCII only', () => {
     assert.ok(Object.keys(store).every(k => k === 'k' || /^[\x00-\x7f]*$/.test(store[k])));
     assert.deepStrictEqual(cache_get_big('k'), v);
   } finally { CacheService = saved; }
+});
+
+// the bot's sheets in the script cache, checked against the files' Drive versions (SheetCache.js)
+// a batch answer as Drive gives it: one part per file, a version or (undefined) a 404
+function drive_batch_answer(versions){
+  var nl = String.fromCharCode(13, 10);
+  return versions.map((v, i) => '--batch_Qx9' + nl + 'Content-Type: application/http' + nl + 'Content-ID: <response-' + i + '>' + nl + nl +
+    (v === undefined ? 'HTTP/1.1 404 Not Found' + nl + 'Content-Type: application/json; charset=UTF-8' + nl + nl + '{"error": {"code": 404, "message": "File not found."}}'
+                     : 'HTTP/1.1 200 OK' + nl + 'Content-Type: application/json; charset=UTF-8' + nl + 'Vary: Origin' + nl + nl + '{' + nl + '  "version": "' + v + '"' + nl + '}') + nl).join(nl) + nl + '--batch_Qx9--';
+}
+t('sheet cache: the versions out of a Drive batch answer, parts that failed left out', () => {
+  assert.deepStrictEqual(drive_batch_versions(drive_batch_answer(['12', undefined, '7']), ['a', 'b', 'c']), {a: '12', c: '7'});
+  assert.deepStrictEqual(drive_batch_versions('<html>quota</html>', ['a']), {});
+});
+function sheet_cache_stubs(versions){
+  var store = {}, asked = [];
+  var saved = {cache: CacheService, fetch: UrlFetchApp, tok: ScriptApp.getOAuthToken, props: __props};
+  CacheService = {getScriptCache: () => ({get: k => (k in store ? store[k] : null), putAll: o => Object.assign(store, o),
+    getAll: ks => { var o = {}; ks.forEach(k => { if (k in store) o[k] = store[k]; }); return o; }, remove: k => { delete store[k]; }})};
+  ScriptApp.getOAuthToken = () => 'tok';
+  UrlFetchApp = {fetch: (url, opts) => {
+    assert.strictEqual(url, DRIVE_BATCH_URL);
+    var ids = opts.payload.split('GET /drive/v3/files/').slice(1).map(p => decodeURIComponent(p.split('?')[0]));
+    ids.forEach(id => asked.push(id));
+    return {getResponseCode: () => 200, getContentText: () => drive_batch_answer(ids.map(id => versions[id]))};
+  }};
+  __props = {STORE_SHEET_ID: 'store', SITE_PAGES_SHEET_ID: 'pages'};
+  var fresh_run = () => { drive_versions_cache = bot_sheet_ids_cache = identity_rows_cache = const_values_cache = constants_cache = settings_cache = null; access_cache = null; };
+  fresh_run();
+  return {store: store, asked: asked, run: fresh_run, restore: () => { CacheService = saved.cache; UrlFetchApp = saved.fetch; ScriptApp.getOAuthToken = saved.tok; __props = saved.props; fresh_run(); }};
+}
+t('sheet cache: read again only when the file changed; dates survive; all versions asked for at once', () => {
+  var versions = {[CONST_SHEET_ID]: '7', store: '3', pages: '9'};
+  var st = sheet_cache_stubs(versions), reads = 0;
+  try {
+    var read = () => { reads++; return {when: new Date(Date.UTC(2026, 10, 29)), rows: [['a', 1]]}; };
+    var got = sheet_cached('k', ['store'], read);
+    assert.deepStrictEqual(st.asked.sort(), [CONST_SHEET_ID, 'pages', 'store'].sort());
+    st.run();
+    got = sheet_cached('k', ['store'], read);
+    assert.strictEqual(reads, 1);
+    assert.ok(got.when instanceof Date && got.when.getTime() === Date.UTC(2026, 10, 29));
+    assert.deepStrictEqual(got.rows, [['a', 1]]);
+    versions.store = '4'; st.run();
+    sheet_cached('k', ['store'], read);
+    assert.strictEqual(reads, 2);
+    st.run(); sheet_forget('k');
+    sheet_cached('k', ['store'], read);
+    assert.strictEqual(reads, 3);
+  } finally { st.restore(); }
+});
+t('sheet cache: without a version, read every time (or kept for the old time limit)', () => {
+  var st = sheet_cache_stubs({}), reads = 0;
+  try {
+    var read = () => ++reads;
+    sheet_cached('k', ['store'], read); st.run(); sheet_cached('k', ['store'], read);
+    assert.strictEqual(reads, 2);
+    sheet_cached('t', ['store'], read, 300); st.run(); sheet_cached('t', ['store'], read, 300);
+    assert.strictEqual(reads, 3);
+    UrlFetchApp = null; st.run();   // Drive not reachable at all
+    assert.strictEqual(drive_version('store'), '');
+    sheet_cached('k', ['store'], read);
+    assert.strictEqual(reads, 4);
+  } finally { st.restore(); }
+});
+t('identity sheet: rows from the cache, writes read it fresh and drop the cache, each caller gets its own copies', () => {
+  var st = sheet_cache_stubs({ident: '1'}), opened = 0, written = [];
+  var savedSS = SpreadsheetApp;
+  var values = [['https://x/?person=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'Lena Weber', 'lena@x', '']];
+  SpreadsheetApp = {openById: id => { assert.strictEqual(id, 'ident'); opened++; return {getSheets: () => [{
+    getLastRow: () => values.length + 1,
+    getRange: (r, c, nr, nc) => ({getValues: () => values.map(v => v.slice(0, nc)), getValue: () => 'heading', setValue: v => { written.push([r, c, v]); values[r - 2][c - 1] = v; }})
+  }]}; }};
+  try {
+    var constants = {identity_mapping_id: 'ident'};
+    var rows = identity_rows(constants).rows;
+    assert.strictEqual(rows[0].email, 'lena@x');
+    assert.strictEqual(__props.IDENTITY_SHEET_ID, 'ident');
+    rows[0].email = 'changed@x';
+    assert.strictEqual(identity_rows(constants).rows[0].email, 'lena@x');
+    st.run();
+    identity_rows(constants);
+    assert.strictEqual(opened, 1);
+    assert.strictEqual(ensure_tokens(constants), 1);
+    assert.strictEqual(opened, 2);
+    assert.strictEqual(written.length, 1);
+    st.run();
+    assert.strictEqual(identity_rows(constants).rows[0].token.length, 40);
+    assert.strictEqual(opened, 3);
+  } finally { SpreadsheetApp = savedSS; st.restore(); }
+});
+t('constants book: one read for constants, settings and reminders; a setting the bot writes is seen at once', () => {
+  var st = sheet_cache_stubs({[CONST_SHEET_ID]: '5'}), opened = 0;
+  var savedSS = SpreadsheetApp, savedBook = const_book_cache;
+  var col = []; for (var i = 1; i <= 28; i++) col.push(['c' + i]);
+  var tabs = {Automation: [['Setting', 'Value', 'What'], ['DRY_RUN', 'FALSE', ''], ['GO_LIVE_ON', new Date(Date.UTC(2026, 11, 1)), '']],
+              'Automation reminders': [['Month', 'Day', 'Rota', 'Subject', 'Text'], [3, 1, 'TNJC', 'Hi', 'Body']]};
+  var tab = name => ({getLastRow: () => tabs[name].length,
+    getRange: (r, c, nr, nc) => ({getValues: () => tabs[name].slice(r - 1, r - 1 + nr).map(x => x.slice(c - 1, c - 1 + (nc || 1))), setValue: v => { tabs[name][r - 1][c - 1] = v; }, setNumberFormat: () => {}}),
+    appendRow: () => {}});
+  var book = {getSheets: () => [{getRange: () => ({getValues: () => col})}], getSheetByName: name => tabs[name] ? tab(name) : null};
+  SpreadsheetApp = {openById: () => { opened++; return book; }};
+  try {
+    const_book_cache = null;
+    assert.strictEqual(get_global_constants().admin_email, 'c2');
+    assert.strictEqual(get_settings().dry_run, false);
+    assert.strictEqual(get_settings().date_reminders[0].subject, 'Hi');
+    assert.strictEqual(opened, 1);
+    st.run(); const_book_cache = null;
+    assert.strictEqual(get_settings().GO_LIVE_ON, String(new Date(Date.UTC(2026, 11, 1))).trim());
+    assert.strictEqual(opened, 1);
+    set_setting('DRY_RUN', 'TRUE');
+    assert.strictEqual(get_settings().dry_run, true);
+    st.run(); const_book_cache = null;
+    assert.strictEqual(get_settings().dry_run, true);
+  } finally { SpreadsheetApp = savedSS; const_book_cache = savedBook; st.restore(); }
 });
 
 // ---- site access (Access.js): readers and unit admins; the debug view ----

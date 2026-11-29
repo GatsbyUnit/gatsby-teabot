@@ -23,7 +23,7 @@ function doGet(e){
 // The page calls the api_* functions below with an anonymous POST. Only the api_* functions of this project can
 // be called; each one checks the visitor's personal code or the unit key.
 function doPost(e){
-  var out;
+  var t0 = Date.now(), out;
   try {
     var req = JSON.parse(e.postData.contents);
     var fn = /^api_\w+$/.test(req.fn) ? globalThis[req.fn] : null;
@@ -32,6 +32,7 @@ function doPost(e){
   } catch (err) {
     out = {ok: false, error: String(err && err.message ? err.message : err)};
   }
+  out.ms = Date.now() - t0;   // the bot's own time; the rest of what a call takes is Google's
   return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
 }
 

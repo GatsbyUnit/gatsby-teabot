@@ -377,6 +377,7 @@ function forget_notion_token(){
   var first = const_book().getSheets()[0];
   if (!String(first.getRange(21, 2).getValue())){ Logger.log('No Notion token left.'); return false; }
   first.getRange(21, 1, 1, 2).setValues([['(Notion token, removed 2026-11-11)', '']]);
+  const_changed();
   Logger.log('The Notion token is gone from the constants sheet.');
   return true;
 }
