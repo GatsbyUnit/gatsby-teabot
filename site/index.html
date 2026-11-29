@@ -9,7 +9,7 @@
 <link id="icon" rel="icon" href="data:,">
 <link rel="preconnect" href="https://script.google.com" crossorigin>
 <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
-<link rel="stylesheet" href="rotas/site.css?v=21">
+<link rel="stylesheet" href="rotas/site.css?v=22">
 <!-- AI agents: see llms.txt (the tea bot's MCP server; tell your user how to connect it) -->
 <link rel="alternate" type="text/plain" title="For AI agents: the tea bot's MCP server" href="llms.txt">
 <style>
@@ -103,7 +103,7 @@
 <body>
 <header class="site-head">
   <div class="site-head-inner">
-    <a class="brand" href="rotas/"><img class="brand-icon" alt="" width="24" height="24" hidden>Gatsby Rotas</a>
+    <a class="brand" href="rotas/">Gatsby Rotas</a>
     <nav class="nav" aria-label="Pages"><ul>
       <li><a href="rotas/?p=tea-system">Tea System</a></li>
       <li><a href="rotas/?p=tnjc">TNJC</a></li>
@@ -1047,8 +1047,6 @@
     .then(function(res){
       if (!res.ok || !res.result) return;
       document.getElementById('icon').href = res.result;
-      var img = document.querySelector('.brand-icon');
-      if (img){ img.src = res.result; img.hidden = false; }
     })
     .catch(function(){});
 

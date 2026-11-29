@@ -103,7 +103,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
   margin-left: -.5rem; padding: .35rem .6rem .35rem .5rem; border-radius: var(--radius-sm); }
 /* the brand is the home page (rotas, schedule, people): lit like a tab while you are on it */
 .brand:hover, .brand[aria-current="page"] { background: var(--surface-2); }
-.brand-icon { width: 1.5rem; height: 1.5rem; margin: -.2rem 0; border-radius: 4px; }
 .nav ul { display: flex; gap: .15rem; list-style: none; margin: 0; padding: 0; }
 .nav a {
   display: block; padding: .4rem .6rem; border-radius: var(--radius-sm);
