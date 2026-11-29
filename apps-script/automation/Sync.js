@@ -167,6 +167,11 @@ function sync_row(row, ctx, today){
     return out;
   }
 
+  // a slot titled as an upgrade talk on the site: its event gets the upgrade label, whoever made it (the names agree)
+  if (future && !ctx.baseline && actual !== expected && is_upgrade(row) && !/^\s*UPGRADE\s+TALK\b/i.test(actual) && !is_cancelled_title(actual) &&
+      parsed && titles_agree(parsed, row, ctx.people)){
+    if (act(ctx, row, 'update_calendar', actual + ' -> ' + expected, function(){ event.setTitle(expected); })) actual = expected;
+  }
   if (actual !== expected && !is_cancelled_title(actual) && !(parsed && titles_agree(parsed, row, ctx.people))){
     var res = classify_difference(row, event, actual, expected, parsed, prev, fingerprint, ctx, future);
     out.finding = res.finding;

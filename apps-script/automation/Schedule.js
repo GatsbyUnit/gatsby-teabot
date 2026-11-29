@@ -64,6 +64,7 @@ function format_title(row, people){
   var presenters = row.guest ? [row.guest] : names_of(row.presenter_ids, people);
   var tea = names_of(row.tea_ids, people);
   var type = row.type;
+  if (is_upgrade(row)) return UPGRADE_LABEL + ': ' + presenters.join(', ') + (TEA_TYPES.indexOf(type) >= 0 ? ' TEA: ' + tea.join(', ') : '');
   if (type === 'TNJC') return 'TNJC' + (row.csnjc ? ' (CSNJC)' : '') + ': ' + presenters.join(', ');
   if (type === 'MLJC') return 'MLJC: ' + presenters.join(', ');
   if (type === 'Coffee Cleaning') return 'Coffee Duty This Week: ' + tea.join(', ');
@@ -73,6 +74,17 @@ function format_title(row, people){
   return null;
 }
 
+// An upgrade talk (a PhD student's upgrade, in whichever slot it takes: a research or tea talk, or a journal club's
+// slot, for anyone, whichever rota they are on): the slot's title says so ("Upgrade talk"), and its calendar event is
+// labelled the way the unit's upgrade talks always were, "UPGRADE TALK: Name TEA: Name" ("UPGRADE TALK: Name" in a
+// journal club's slot, which has no tea). The slot keeps its type, so that rota's date stays taken (Autopilot.js).
+const UPGRADE_LABEL = 'UPGRADE TALK';
+const UPGRADE_TYPES = ['Research Talk', 'Tea Talk', 'External Seminar', 'TNJC', 'MLJC'];
+function is_upgrade(row){
+  var t = String(row.title || '');
+  return UPGRADE_TYPES.indexOf(row.type) >= 0 && /\bupgrade\b/i.test(t) && !is_cancelled_title(t) && !/\[[^\]]*tentative\]/i.test(t);
+}
+
 // Reads names back out of a calendar title: {csnjc, roles: {Presenter: [...], Tea: [...]}}, only the
 // roles the title shows. null if the title does not follow any known format.
 function parse_title(title, type){
@@ -80,7 +92,11 @@ function parse_title(title, type){
   var m;
   if (type === 'TNJC' || type === 'MLJC'){
     m = t.match(/^(TNJC|MLJC)\s*(\(\s*CSNJC\s*\))?\s*[:\-–]\s*(.*)$/i);
-    if (!m || m[1].toUpperCase() !== type) return null;
+    if (!m){
+      m = t.match(/^UPGRADE\s+TALK\s*[:\-–]\s*(.*)$/i);   // an upgrade talk in the journal club's slot
+      return m ? {csnjc: false, roles: {Presenter: split_names(m[1], true)}} : null;
+    }
+    if (m[1].toUpperCase() !== type) return null;
     return {csnjc: !!m[2], roles: {Presenter: split_names(m[3], true)}};
   }
   if (type === 'Coffee Cleaning'){
@@ -148,11 +164,12 @@ function parse_leaving_title(title){
 // events marked as cancelled by hand are left alone (no change, no email)
 // A label written by hand ("UPGRADE TALK: …", "ROTATION TALK: …") survives when the bot rewrites the names
 // of a talk's event (after a swap or an edit on the site).
+// The bot's own label (an upgrade talk's) wins over the one in the calendar.
 function keep_label(current, expected, type){
   if (!current || ['Research Talk', 'Tea Talk', 'Leaving Tea', 'External Seminar'].indexOf(type) < 0) return expected;
   var label = String(current).trim().match(/^([^:]{1,40}?)\s*:/);
   var own = String(expected).match(/^([^:]{1,40}?)\s*:/);
-  if (!label || !own || /^TEA$/i.test(label[1]) || is_cancelled_title(current)) return expected;
+  if (!label || !own || own[1] === UPGRADE_LABEL || /^TEA$/i.test(label[1]) || is_cancelled_title(current)) return expected;
   return label[1] + expected.slice(own[1].length);
 }
 

@@ -71,6 +71,20 @@ t('format just tea', () => assert.strictEqual(format_title(row({type: 'Just Tea'
 t('old swap-form variant agrees, no rewrite', () => assert.ok(titles_agree(parse_title('JUST TEA. TEA: Lena Weber', 'Just Tea'), row({type: 'Just Tea', presenter_ids: [], tea_ids: ['a']}), people)));
 t('TNJC without (CSNJC) agrees', () => assert.ok(titles_agree(parse_title('TNJC: Nikolai Petrov', 'TNJC'), row({csnjc: true}), people)));
 t('parse wrong type', () => assert.strictEqual(parse_title('MLJC: X', 'TNJC'), null));
+t('upgrade talks: labelled as they always were, in a talk slot or a journal club slot, and read back', () => {
+  assert.strictEqual(format_title(row({type: 'Research Talk', title: 'Upgrade talk', tea_ids: ['a']}), people), 'UPGRADE TALK: Nikolai Petrov TEA: Lena Weber');
+  assert.strictEqual(format_title(row({type: 'Tea Talk', title: 'Upgrade Talk: deep nets', tea_ids: []}), people), 'UPGRADE TALK: Nikolai Petrov TEA: ');
+  assert.strictEqual(format_title(row({title: 'Upgrade talk'}), people), 'UPGRADE TALK: Nikolai Petrov');
+  assert.strictEqual(format_title(row({type: 'MLJC', title: 'Upgrade talk'}), people), 'UPGRADE TALK: Nikolai Petrov');
+  assert.strictEqual(format_title(row({title: 'Cancelled: upgrade moved'}), people), 'TNJC: Nikolai Petrov');
+  assert.strictEqual(format_title(row({title: 'Upgrade talk [TNJC Tentative]'}), people), 'TNJC: Nikolai Petrov');
+  assert.strictEqual(format_title(row({type: 'Just Tea', title: 'Upgrade drinks', presenter_ids: [], tea_ids: ['a']}), people), 'JUST TEA: Lena Weber');
+  assert.ok(titles_agree(parse_title('UPGRADE TALK: Nikolai Petrov', 'TNJC'), row({title: 'Upgrade talk'}), people));
+  assert.ok(titles_agree(parse_title('TNJC: Nikolai Petrov', 'TNJC'), row({title: 'Upgrade talk'}), people));
+  assert.strictEqual(parse_title('UPGRADE TALK: X', 'MLJC').roles.Presenter[0], 'X');
+  assert.strictEqual(keep_label('RESEARCH TALK: Lena Weber TEA: X', 'UPGRADE TALK: Nikolai Petrov TEA: X', 'Research Talk'), 'UPGRADE TALK: Nikolai Petrov TEA: X');
+  assert.strictEqual(keep_label('ROTATION TALK: Lena Weber TEA: X', 'RESEARCH TALK: Nikolai Petrov TEA: X', 'Research Talk'), 'ROTATION TALK: Nikolai Petrov TEA: X');
+});
 t('parse free text', () => assert.strictEqual(parse_title('Cancelled', 'TNJC'), null));
 function m(n){ var r = match_name(n, people); return r.status + (r.person ? ':' + r.person.id : ''); }
 t('exact', () => assert.strictEqual(m('Lena Weber'), 'match:a'));
