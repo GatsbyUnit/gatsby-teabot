@@ -12,8 +12,9 @@ const CONFIG = {
   timeZone: 'Europe/London',
 };
 
-// the guides; the home page (rotas, schedule, people) is the brand on the left
+// the tabs at the top: the rotas (home page), then the guides; your tea page is top right (renderAccount)
 const NAV = [
+  { slug: 'home', label: 'Rotas' },
   { slug: 'tea-system', label: 'Tea System' },
   { slug: 'tnjc', label: 'TNJC' },
   { slug: 'mljc', label: 'MLJC' },
@@ -1133,28 +1134,25 @@ function redrawViews() {
 
 // ---------- pages ----------
 
-// top right: who this browser is signed in as (a link to their page)
+// top right: you. For members their photo and "My tea page" (where they swap, hand on, add titles and slides, set
+// away dates); for someone on the access list without a tea page, just their name.
 function renderAccount() {
   const el = $('#account');
   const s = session();
   const p = s?.person && bundle && (loadData().peopleById.get(s.person) || (!isMember() && { id: s.person, name: s.name || '' }));
   el.hidden = !p;
   if (!p) return;
-  if (isMember()) el.href = personHref(p.id); else el.removeAttribute('href');
+  if (isMember()) el.href = CONFIG.teaPage; else el.removeAttribute('href');
   // a tsar's badge (the tea page's) on their portrait, top left
   const b = bundle.me?.badge;
-  el.title = `Signed in as ${p.name}${b ? ` (${b.label})` : ''}`;
+  el.title = `Signed in as ${p.name}${b ? ` (${b.label})` : ''}${isMember() ? ': your tea page' : ''}`;
   const face = b ? `<span class="account-face">${avatar(p, 'avatar-xs')}<img class="account-royal" src="${esc(b.src)}" alt="${esc(b.label)}"></span>` : avatar(p, 'avatar-xs');
-  el.innerHTML = `${face}<span class="account-name">${esc(p.name)}</span>`;
+  el.innerHTML = `${face}<span class="account-name">${isMember() ? 'My tea page' : esc(p.name)}</span>`;
 }
 
 function renderNav(active) {
   $('#nav').innerHTML = NAV.map((n) =>
-    `<li><a href="${pageHref(n.slug)}"${n.slug === active ? ' aria-current="page"' : ''}>${n.label}</a></li>`).join('')
-    + (isMember() ? `<li class="nav-tea-item"><a class="nav-tea" href="${CONFIG.teaPage}"><span aria-hidden="true">🫖</span> My tea page</a></li>` : '');
-  const home = $('[data-home]');
-  home.setAttribute('href', pageHref('home'));
-  if (active === 'home') home.setAttribute('aria-current', 'page'); else home.removeAttribute('aria-current');
+    `<li><a href="${pageHref(n.slug)}"${n.slug === active ? ' aria-current="page"' : ''}>${n.label}</a></li>`).join('');
 }
 
 async function renderPage(slug) {
@@ -1329,7 +1327,7 @@ function signInPage({ notice = '' } = {}) {
   window.GatsbyTelemetry?.view('signin');
   document.body.classList.add('signed-out');
   document.title = 'Sign in · Gatsby Rotas';
-  $('#nav').innerHTML = '';
+  $('#nav').innerHTML = '<li><span class="nav-title">Gatsby Rotas</span></li>';
   footerMeta();
   const main = $('#main');
   main.className = 'page page-signin';

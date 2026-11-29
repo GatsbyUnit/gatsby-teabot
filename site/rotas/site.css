@@ -96,13 +96,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 .site-head { background: var(--surface); border-bottom: 1px solid var(--line); }
 .site-head-inner {
-  max-width: var(--wide); margin: 0 auto; padding: .65rem 1rem;
-  display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 2rem;
+  max-width: var(--wide); margin: 0 auto; padding: .6rem 1rem;
+  display: flex; align-items: center; gap: 1rem;
 }
-.brand { display: inline-flex; align-items: center; gap: .55rem; color: var(--text); text-decoration: none; font: 650 1.05rem/1.2 var(--font-head);
-  margin-left: -.5rem; padding: .35rem .6rem .35rem .5rem; border-radius: var(--radius-sm); }
-/* the brand is the home page (rotas, schedule, people): lit like a tab while you are on it */
-.brand:hover, .brand[aria-current="page"] { background: var(--surface-2); }
+/* the tabs: Rotas (the home page), then the guides; the first tab's text lines up with the page */
+.nav { min-width: 0; margin-left: -.6rem; }
+.nav-title { display: block; padding: .4rem .6rem; font: 650 .95rem/1.2 var(--font-ui); color: var(--text); }
 .nav ul { display: flex; gap: .15rem; list-style: none; margin: 0; padding: 0; }
 .nav a {
   display: block; padding: .4rem .6rem; border-radius: var(--radius-sm);
@@ -110,17 +109,17 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .nav a:hover { color: var(--text); background: var(--surface-2); }
 .nav a[aria-current="page"] { color: var(--text); background: var(--surface-2); }
-/* the tea page is where people swap, add titles and set away dates: the one link that stands out */
-.nav-tea-item { margin-left: .5rem; }
-.nav a.nav-tea { color: var(--surface); background: var(--accent); font-weight: 650; padding-inline: .8rem; border-radius: 999px; }
-.nav a.nav-tea:hover { color: var(--surface); background: color-mix(in srgb, var(--accent) 85%, var(--text)); }
-.signed-out .nav, .signed-out .account { display: none; }
+/* top right: you. Your photo and "My tea page", where you swap, hand on, add titles and slides and set away dates:
+   the one thing in the header that stands out */
+.signed-out .account { display: none; }
 .account {
-  margin-left: auto; display: inline-flex; align-items: center; gap: .1rem; min-width: 0;
-  font: 500 .88rem/1.2 var(--font-ui); color: var(--text-2); text-decoration: none;
-  padding: .25rem .5rem .25rem .3rem; border-radius: 999px;
+  margin-left: auto; flex: none; display: inline-flex; align-items: center; min-width: 0;
+  font: 650 .92rem/1.2 var(--font-ui); color: var(--surface); background: var(--accent); text-decoration: none;
+  padding: .2rem .85rem .2rem .25rem; border-radius: 999px;
 }
-.account:hover { background: var(--surface-2); color: var(--text); }
+a.account:hover { color: var(--surface); background: color-mix(in srgb, var(--accent) 85%, var(--text)); }
+/* someone on the access list without a tea page: just who they are */
+.account:not([href]) { color: var(--text-2); background: none; font-weight: 500; }
 .account .avatar { margin-right: .4em; vertical-align: 0; }
 .account-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* a tsar's badge on their own portrait, top left */
@@ -483,12 +482,12 @@ details.past-year[open] > summary::before { transform: rotate(90deg); }
 /* ---------- small screens ---------- */
 
 @media (max-width: 760px) {
-  .site-head-inner { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: .3rem; padding-bottom: .35rem; }
-  .site-head-inner { position: relative; }
-  .brand { align-self: flex-start; }
-  .account { position: absolute; top: .45rem; right: .75rem; max-width: 50%; }
-  .nav { min-width: 0; }
-  .nav ul { overflow-x: auto; scrollbar-width: none; margin-inline: -1rem; padding-inline: .5rem; }
+  .site-head-inner { gap: .4rem; padding: .5rem .75rem; }
+  /* the tabs scroll sideways, fading out under the tea page button */
+  .nav { flex: 1; margin-left: -.35rem; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 1.25rem), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 1.25rem), transparent); }
+  .nav ul { overflow-x: auto; scrollbar-width: none; padding-right: 1rem; }
+  .nav a { padding-inline: .5rem; }
+  .account { padding: .2rem .7rem .2rem .2rem; font-size: .85rem; }
   .nav ul::-webkit-scrollbar { display: none; }
   .page { padding-top: 1.5rem; }
   .next-up { grid-template-columns: 1fr; }
