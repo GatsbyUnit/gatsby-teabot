@@ -285,7 +285,7 @@ details.toggle > summary:hover { color: var(--accent); }
 .prose .you-none { margin: 0; color: var(--muted); font-size: .9rem; }
 .you-manage { margin-left: auto; font-size: .88rem; font-weight: 600; }
 
-/* the timeline under "Next up": past talks (with slides) on the left, today a third of the way across, what comes next */
+/* the timeline under "Next up": past talks (with slides) on the left, today a quarter of the way across, what comes next */
 .timeline { border-top: 1px solid var(--line); padding: .9rem 0 .6rem; }
 .next-up.no-next .timeline { border-top: 0; }
 .tl-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .3rem 1rem; padding: 0 1.5rem; }

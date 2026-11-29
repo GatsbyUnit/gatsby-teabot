@@ -799,14 +799,14 @@ function nextUpView(el, d) {
         <ol class="tl-track">${track}</ol>
       </section>
     </div>`;
-  // open with today a third of the way across: a little of the past on its left, what comes next on its right
+  // open with today a quarter of the way across: a little of the past on its left, what comes next on its right
   requestAnimationFrame(() => {
     const t = $('.tl-track', el), mark = $('.tl-now', el);
     if (!t || !mark) return;
     // the track snaps to its talks as it scrolls: today gets a snap point of its own exactly there
-    const third = t.clientWidth / 3 - mark.offsetWidth / 2;
-    mark.style.scrollMarginLeft = `${Math.max(0, third - (parseFloat(getComputedStyle(t).scrollPaddingLeft) || 0))}px`;
-    t.scrollLeft = Math.max(0, mark.offsetLeft - third);
+    const quarter = t.clientWidth / 4 - mark.offsetWidth / 2;
+    mark.style.scrollMarginLeft = `${Math.max(0, quarter - (parseFloat(getComputedStyle(t).scrollPaddingLeft) || 0))}px`;
+    t.scrollLeft = Math.max(0, mark.offsetLeft - quarter);
   });
 }
 
@@ -1182,7 +1182,7 @@ async function renderPage(slug) {
       if (!has(v)) blocks.push({ id: v, type: 'h1', rt: [{ text: title }] }, { id: `${v}-view`, type: 'view', view: v });
     }
   }
-  const head = slug === 'home' ? '' : `<header class="page-head"><p class="crumbs"><a href="${pageHref('home')}">Gatsby Rotas</a></p>
+  const head = slug === 'home' ? '' : `<header class="page-head"><p class="crumbs"><a href="${pageHref('home')}">Rotas</a></p>
     <h1 data-page-title>${page.icon ? `<span class="page-icon" aria-hidden="true">${esc(page.icon)}</span>` : ''}<span class="page-title">${esc(page.title || '')}</span></h1></header>`;
   main.innerHTML = `${head}<div class="page-tools">${hooks.pageTools ? hooks.pageTools(page) : ''}</div><article class="prose" data-page="${slug}">${renderBlocks(blocks)}</article>`;
   mountViews(main);
@@ -1220,7 +1220,7 @@ async function renderPerson(id) {
   const s = session();
   const teaLink = CONFIG.teaPage;
   main.innerHTML = `<header class="page-head person-head">${avatar(p, 'avatar-xl')}
-      <div><p class="crumbs"><a href="${pageHref('home')}">Gatsby Rotas</a> › <a href="${pageHref('home', 'v-people')}">People</a></p>
+      <div><p class="crumbs"><a href="${pageHref('home')}">Rotas</a> › <a href="${pageHref('home', 'v-people')}">People</a></p>
       <h1>${esc(p.name)}</h1></div>${hooks.personButton || hooks.debugButton ? `<div class="person-tools">${hooks.personButton ? hooks.personButton(p, true) : ''}${hooks.debugButton ? hooks.debugButton(p) : ''}</div>` : ''}</header>
     <article class="prose person-page">
       <dl class="facts">${facts}</dl>
@@ -1244,7 +1244,7 @@ async function renderSlot(id) {
   if (!s && !olderTalks) { await waitFor(loadOlder(), 'Getting the past talks…', 6000); s = find(); }
   if (!s) return notFound();
   document.title = `${TYPES[s.type].label}, ${F.date.format(s.startDate)} · Gatsby Rotas`;
-  main.innerHTML = `<header class="page-head"><p class="crumbs"><a href="${pageHref('home')}">Gatsby Rotas</a> › <a href="${pageHref('home', 'v-schedule')}">Schedule</a></p>
+  main.innerHTML = `<header class="page-head"><p class="crumbs"><a href="${pageHref('home')}">Rotas</a> › <a href="${pageHref('home', 'v-schedule')}">Schedule</a></p>
       <h1>${esc(TYPES[s.type].label)}, ${esc(s.allDay ? `week of ${F.date.format(s.startDate)}` : F.full.format(s.startDate))}</h1></header>
     <article class="prose">
       <div class="view view-slot" data-view="slot" data-slot-id="${esc(id)}"></div>
