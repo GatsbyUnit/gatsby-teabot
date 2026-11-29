@@ -320,6 +320,22 @@ function apply_site_ops(page, ops, new_id){
     return index[id];
   };
   var forget = function(b){ delete index[b.id]; (b.rows || []).forEach(forget); (b.children || []).forEach(forget); };
+  // where new or moved blocks go: the page itself (its id or its slug, as the MCP tool says) or a block that holds others
+  var under = function(parent){
+    parent = made[parent] || String(parent || '');
+    if (parent === page.id || (page.slug && parent === page.slug)) return {list: page.blocks, type: 'page'};
+    var p = find(parent);
+    if (p.row || SITE_CONTAINERS.indexOf(p.block.type) < 0) throw new Error('Blocks cannot go there.');
+    return {list: p.block.children = p.block.children || [], type: p.block.type};
+  };
+  // the place in that list: after block `after`, or first
+  var spot = function(list, after){
+    if (!after) return 0;
+    var at = list.indexOf(find(after).block) + 1;
+    if (!at) throw new Error('That part of the page has changed. Reload and try again.');
+    return at;
+  };
+  var within = function(b, list){ return b.children === list || (b.children || []).some(function(c){ return within(c, list); }); };
   ops.forEach(function(op){
     if (op.op === 'title'){
       var title = String(op.title || '').trim();
@@ -341,26 +357,24 @@ function apply_site_ops(page, ops, new_id){
       forget(gone.block);
     } else if (op.op === 'insert'){
       if (SITE_NEW_TYPES.indexOf(op.type) < 0) throw new Error('Unknown kind of block: ' + op.type);
-      var parent = made[op.parent] || String(op.parent || '');
-      var list;
-      if (parent === page.id || (page.slug && parent === page.slug)) list = page.blocks;   // the page: its id or its slug (as the MCP tool says)
-      else {
-        var p = find(parent);
-        if (p.row || SITE_CONTAINERS.indexOf(p.block.type) < 0) throw new Error('Blocks cannot go there.');
-        list = p.block.children = p.block.children || [];
-      }
+      var into = under(op.parent);
       var block = {id: new_id(), type: op.type, rt: clean_site_rich(op.rt)};
       if (op.type === 'todo') block.checked = false;
       if (op.type === 'toggle') block.children = [];
-      var at = 0;
-      if (op.after){
-        var a = find(op.after);
-        at = list.indexOf(a.block) + 1;
-        if (!at) throw new Error('That part of the page has changed. Reload and try again.');
-      }
-      list.splice(at, 0, block);
-      index[block.id] = {block: block, list: list};
+      into.list.splice(spot(into.list, op.after), 0, block);
+      index[block.id] = {block: block, list: into.list};
       made[op.tmp] = block.id;
+    } else if (op.op === 'move'){
+      // any block, views and columns included, to another place: under parent, after block `after` (or first)
+      var mv = find(op.id);
+      if (mv.row) throw new Error('Table rows stay in their table.');
+      var to = under(op.parent);
+      if (within(mv.block, to.list)) throw new Error('A block cannot go inside itself.');
+      if ((mv.block.type === 'column') !== (to.type === 'columns')) throw new Error('Columns go side by side, only in a row of columns.');
+      if (op.after && find(op.after).block === mv.block) throw new Error('A block cannot go after itself.');
+      mv.list.splice(mv.list.indexOf(mv.block), 1);
+      to.list.splice(spot(to.list, op.after), 0, mv.block);
+      index[mv.block.id] = {block: mv.block, list: to.list};
     } else {
       throw new Error('Unknown change: ' + op.op);
     }

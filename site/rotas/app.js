@@ -12,8 +12,8 @@ const CONFIG = {
   timeZone: 'Europe/London',
 };
 
+// the guides; the home page (rotas, schedule, people) is the brand on the left
 const NAV = [
-  { slug: 'home', label: 'Rotas' },
   { slug: 'tea-system', label: 'Tea System' },
   { slug: 'tnjc', label: 'TNJC' },
   { slug: 'mljc', label: 'MLJC' },
@@ -407,7 +407,7 @@ function rich(rt) {
     if (r.href) {
       const to = resolveHref(r.href);
       if (!to) return h;
-      const external = /^(https?:|mailto:)/i.test(to);
+      const external = /^(https?:|mailto:)/i.test(to) && !to.startsWith(location.origin + '/');
       return `<a href="${esc(to)}" data-href="${esc(r.href)}"${external ? ' target="_blank" rel="noopener"' : ''}>${h}</a>`;
     }
     return h;
@@ -743,8 +743,9 @@ function nextUpView(el, d) {
   const coffee = d.slots.find((s) => s.type === 'Coffee Cleaning' && mondayOf(s.start.slice(0, 10)) === thisWeek);
   const talks = d.slots.filter((s) => TYPES[s.type].talk && !s.allDay && !s.cancelled);
   const past = talks.filter((s) => s !== next && s.startDate.getTime() + 30 * 60e3 <= now).slice(-12);
-  const soon = talks.filter((s) => s !== next && s.startDate.getTime() > now && !(next && s.startDate < next.startDate)).slice(0, 4);
-  if (!next && !past.length) { el.innerHTML = ''; return; }
+  const soon = talks.filter((s) => s !== next && s.startDate.getTime() > now && !(next && s.startDate < next.startDate)).slice(0, 8);
+  const you = yourDuties(d, now);
+  if (!next && !past.length) { el.innerHTML = you ? `<div class="next-up no-next">${you}</div>` : ''; return; }
   let hero = '';
   if (next) {
     // Without a title yet, the speaker is the headline.
@@ -790,17 +791,47 @@ function nextUpView(el, d) {
   el.innerHTML = `
     <div class="next-up${next ? '' : ' no-next'}">
       ${hero}
+      ${you}
       <section class="timeline" aria-label="Talks before and after today">
         <div class="tl-head"><p class="eyebrow">Talks${withSlides ? ` · <span class="tl-count">📄 ${withSlides} with slides</span>` : ''}</p>
           <a class="tl-all" href="${href({ tab: 'past' }, 'v-schedule')}">All past talks and slides</a></div>
         <ol class="tl-track">${track}</ol>
       </section>
     </div>`;
-  // open at today, with the past to its left in view
+  // open with today a third of the way across: a little of the past on its left, what comes next on its right
   requestAnimationFrame(() => {
     const t = $('.tl-track', el), mark = $('.tl-now', el);
-    if (t && mark) t.scrollLeft = Math.max(0, mark.offsetLeft - t.clientWidth * 0.62);
+    if (!t || !mark) return;
+    // the track snaps to its talks as it scrolls: today gets a snap point of its own exactly there
+    const third = t.clientWidth / 3 - mark.offsetWidth / 2;
+    mark.style.scrollMarginLeft = `${Math.max(0, third - (parseFloat(getComputedStyle(t).scrollPaddingLeft) || 0))}px`;
+    t.scrollLeft = Math.max(0, mark.offsetLeft - third);
   });
+}
+
+// For a signed-in member: their next few duties (each links to its slot), and the way to their tea page, where
+// they swap, hand on, add titles and slides. '' for everyone else.
+function yourDuties(d, now) {
+  const me = isMember() && session()?.person;
+  if (!me) return '';
+  const today = todayKey();
+  const mine = d.slots.filter((s) => (s.allDay ? (s.end || s.start).slice(0, 10) >= today : s.startDate.getTime() + 60 * 60e3 > now)
+    && ((s.presenter.includes(me) && !s.cancelled) || s.tea.includes(me))).slice(0, 3);
+  const what = (s) => {
+    const cls = `t-${s.csnjc && s.type === 'TNJC' ? 'csnjc' : TYPES[s.type].cls}`;
+    if (s.type === 'Coffee Cleaning') return `<span class="badge ${cls}"><span class="emoji" aria-hidden="true">${TYPE_EMOJI['Coffee Cleaning']}</span>Coffee week</span>`;
+    if (s.presenter.includes(me)) return badge(s.type);
+    if (s.type === 'Just Tea') return `<span class="badge ${cls}"><span class="emoji" aria-hidden="true">${TYPE_EMOJI['Just Tea']}</span>Tea</span>`;
+    return `<span class="badge ${cls}"><span class="emoji" aria-hidden="true">${TYPE_EMOJI.Tea}</span>Tea at the ${esc(/^[A-Z]+$/.test(TYPES[s.type].label) ? TYPES[s.type].label : TYPES[s.type].label.toLowerCase())}</span>`;
+  };
+  const when = (s) => s.allDay ? `${F.date.format(s.startDate)}${s.end && s.end !== s.start ? `–${F.date.format(new Date(s.end.slice(0, 10) + 'T00:00:00'))}` : ''}`
+    : `${F.day.format(s.startDate)} ${F.date.format(s.startDate)}${otherYear(s.startDate) ? ' ' + otherYear(s.startDate) : ''}, ${F.time.format(s.startDate)}`;
+  const list = mine.map((s) => `<li><a href="${slotHref(s.id)}">${what(s)}<span class="you-when">${when(s)}</span>${s.tentative ? '<span class="chip chip-tentative">Tentative</span>' : ''}</a></li>`).join('');
+  return `<section class="you" aria-label="Your duties">
+      <p class="eyebrow">You</p>
+      ${mine.length ? `<ul class="you-list">${list}</ul>` : '<p class="you-none">Nothing on your list at the moment.</p>'}
+      <a class="you-manage" href="${esc(CONFIG.teaPage)}">${mine.length ? 'Swap, hand on, add a title or slides' : 'Away dates, slides and more'}: your tea page <span aria-hidden="true">→</span></a>
+    </section>`;
 }
 
 const SCHEDULE_TABS = [
@@ -1121,7 +1152,9 @@ function renderNav(active) {
   $('#nav').innerHTML = NAV.map((n) =>
     `<li><a href="${pageHref(n.slug)}"${n.slug === active ? ' aria-current="page"' : ''}>${n.label}</a></li>`).join('')
     + (isMember() ? `<li class="nav-tea-item"><a class="nav-tea" href="${CONFIG.teaPage}"><span aria-hidden="true">🫖</span> My tea page</a></li>` : '');
-  $('[data-home]').setAttribute('href', pageHref('home'));
+  const home = $('[data-home]');
+  home.setAttribute('href', pageHref('home'));
+  if (active === 'home') home.setAttribute('aria-current', 'page'); else home.removeAttribute('aria-current');
 }
 
 async function renderPage(slug) {
@@ -1419,7 +1452,10 @@ async function route() {
 
 // the tea page's browser-tab icon (FAVICON_URL), remembered so it shows at once next time; only in the tab
 function showIcon(url) {
-  if (url) $('#favicon').href = url;
+  if (!url) return;
+  $('#favicon').href = url;
+  const img = $('.brand-icon');
+  if (img) { img.src = url; img.hidden = false; }
 }
 showIcon(store.raw('gatsby-rotas-icon'));
 api('api_page_icon').then((url) => {

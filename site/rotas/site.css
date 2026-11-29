@@ -99,7 +99,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
   max-width: var(--wide); margin: 0 auto; padding: .65rem 1rem;
   display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 2rem;
 }
-.brand { display: inline-flex; align-items: center; gap: .55rem; color: var(--text); text-decoration: none; font: 650 1.05rem/1.2 var(--font-head); }
+.brand { display: inline-flex; align-items: center; gap: .55rem; color: var(--text); text-decoration: none; font: 650 1.05rem/1.2 var(--font-head);
+  margin-left: -.5rem; padding: .35rem .6rem .35rem .5rem; border-radius: var(--radius-sm); }
+/* the brand is the home page (rotas, schedule, people): lit like a tab while you are on it */
+.brand:hover, .brand[aria-current="page"] { background: var(--surface-2); }
+.brand-icon { width: 1.5rem; height: 1.5rem; margin: -.2rem 0; border-radius: 4px; }
 .nav ul { display: flex; gap: .15rem; list-style: none; margin: 0; padding: 0; }
 .nav a {
   display: block; padding: .4rem .6rem; border-radius: var(--radius-sm);
@@ -269,7 +273,21 @@ details.toggle > summary:hover { color: var(--accent); }
 .mini-who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .coffee-line { margin: .5rem 0 0; font-size: .9rem; }
 
-/* the timeline under "Next up": past talks (with slides) on the left, today, what comes next */
+/* "You": a signed-in member's next duties, between the next talk and the timeline */
+.you { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .8rem 1.5rem; border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface-2) 45%, var(--surface)); }
+.next-up.no-next .you { border-top: 0; }
+.you .eyebrow { margin: 0; }
+.prose .you-list { display: flex; flex-wrap: wrap; gap: .4rem .5rem; list-style: none; margin: 0; padding: 0; }
+.prose .you-list li { margin: 0; }
+.you-list a { display: inline-flex; align-items: center; gap: .45rem; padding: .25rem .6rem .25rem .3rem; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--surface); color: var(--text); text-decoration: none; font-size: .86rem; }
+.you-list a:hover { border-color: var(--line-strong); }
+.you-when { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.prose .you-none { margin: 0; color: var(--muted); font-size: .9rem; }
+.you-manage { margin-left: auto; font-size: .88rem; font-weight: 600; }
+
+/* the timeline under "Next up": past talks (with slides) on the left, today a third of the way across, what comes next */
 .timeline { border-top: 1px solid var(--line); padding: .9rem 0 .6rem; }
 .next-up.no-next .timeline { border-top: 0; }
 .tl-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .3rem 1rem; padding: 0 1.5rem; }
@@ -468,6 +486,7 @@ details.past-year[open] > summary::before { transform: rotate(90deg); }
 @media (max-width: 760px) {
   .site-head-inner { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: .3rem; padding-bottom: .35rem; }
   .site-head-inner { position: relative; }
+  .brand { align-self: flex-start; }
   .account { position: absolute; top: .45rem; right: .75rem; max-width: 50%; }
   .nav { min-width: 0; }
   .nav ul { overflow-x: auto; scrollbar-width: none; margin-inline: -1rem; padding-inline: .5rem; }
@@ -476,6 +495,8 @@ details.past-year[open] > summary::before { transform: rotate(90deg); }
   .next-up { grid-template-columns: 1fr; }
   .next-main { padding: 1.1rem 1.1rem 1rem; }
   .tl-head { padding: 0 1.1rem; }
+  .you { padding: .75rem 1.1rem; }
+  .you-manage { margin-left: 0; }
   .prose .tl-track { --tl-pad: 1.6rem; }
   .tl-item { width: 10rem; }
   .next-side { padding: 1rem 1.1rem .9rem; }

@@ -448,6 +448,29 @@ t('site: edits to what is gone, views or unknown kinds are refused', () => {
   assert.throws(() => apply_site_ops(site_page(), [{op: 'insert', tmp: 'n', parent: 'v1', type: 'p'}], () => 'x'), /cannot go there/);
   assert.throws(() => apply_site_ops(site_page(), [{op: 'title', title: '  '}], () => 'x'), /title/);
 });
+t('site: blocks move, views and columns included, but never into themselves', () => {
+  var page = site_page();
+  page.blocks.push({id: 'cs', type: 'columns', children: [{id: 'k1', type: 'column', children: [{id: 'k1p', type: 'p', rt: [{text: 'a'}]}]}, {id: 'k2', type: 'column', children: []}]},
+                   {id: 'cs2', type: 'columns', children: [{id: 'k3', type: 'column', children: []}]});
+  apply_site_ops(page, [
+    {op: 'move', id: 'v1', parent: 'tea-system', after: 'b1'},
+    {op: 'move', id: 'k3', parent: 'cs', after: 'k1'},
+    {op: 'delete', id: 'cs2'},
+    {op: 'move', id: 'k1p', parent: 'k2'},
+    {op: 'move', id: 'b1', parent: 't1', after: 'c1'}
+  ], () => 'x');
+  assert.deepStrictEqual(page.blocks.map(b => b.id), ['v1', 't1', 'tb', 'cs']);
+  assert.deepStrictEqual(page.blocks[3].children.map(b => b.id), ['k1', 'k3', 'k2']);
+  assert.deepStrictEqual(page.blocks[3].children[2].children.map(b => b.id), ['k1p']);
+  assert.deepStrictEqual(page.blocks[1].children.map(b => b.id), ['c1', 'b1']);
+  assert.throws(() => apply_site_ops(site_page(), [{op: 'move', id: 't1', parent: 'c1'}], () => 'x'), /inside itself/);
+  assert.throws(() => apply_site_ops(site_page(), [{op: 'move', id: 't1', parent: 't1'}], () => 'x'), /inside itself/);
+  assert.throws(() => apply_site_ops(site_page(), [{op: 'move', id: 'b1', parent: 'tea-system', after: 'b1'}], () => 'x'), /after itself/);
+  assert.throws(() => apply_site_ops(site_page(), [{op: 'move', id: 'r1', parent: 'tea-system'}], () => 'x'), /rows stay/);
+  var cols = site_page(); cols.blocks.push({id: 'cs', type: 'columns', children: [{id: 'k1', type: 'column', children: []}]});
+  assert.throws(() => apply_site_ops(cols, [{op: 'move', id: 'b1', parent: 'cs'}], () => 'x'), /side by side/);
+  assert.throws(() => apply_site_ops(cols, [{op: 'move', id: 'k1', parent: 'tea-system'}], () => 'x'), /side by side/);
+});
 t('site: imported pages keep only known blocks and safe addresses', () => {
   var saved = Utilities.getUuid; Utilities.getUuid = () => '0000-1111';
   try {

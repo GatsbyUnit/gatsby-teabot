@@ -269,7 +269,7 @@ const TOOLS = [
     inputSchema: obj({ id: str, research: str, tea_talk: str, tea: str }, ['id']),
     run: async (a) => { const rule = { id: norm(a.id) }; for (const k of ['research', 'tea_talk', 'tea']) if (a[k] !== undefined) rule[k] = a[k];
       const r = await api('api_site_save_rule', TOKEN, rule); changed(); return r; } },
-  { name: 'edit_page', description: 'Tsars: change a page of the site, with ops applied in order: {op:"update", id, rt} new text for a block; {op:"insert", tmp, parent, after, type, rt} a new block (type p, h1, h2, h3, ul, ol, todo, toggle, quote) under parent (the page slug or a block id) after block `after` (or first); {op:"delete", id}; {op:"cells", id, cells:[rt,…]} a table row; {op:"title", title}. rt is rich text: [{text, b?, i?, s?, u?, code?, color?, href?}]. Read the page first for the block ids.',
+  { name: 'edit_page', description: 'Tsars: change a page of the site, with ops applied in order: {op:"update", id, rt} new text for a block; {op:"insert", tmp, parent, after, type, rt} a new block (type p, h1, h2, h3, ul, ol, todo, toggle, quote) under parent (the page slug or a block id) after block `after` (or first); {op:"move", id, parent, after} any block (views and columns too) to another place, after block `after` (or first); {op:"delete", id}; {op:"cells", id, cells:[rt,…]} a table row; {op:"title", title}. rt is rich text: [{text, b?, i?, s?, u?, code?, color?, href?}]. Read the page first for the block ids.',
     inputSchema: obj({ slug: str, ops: { type: 'array', items: { type: 'object' } } }, ['slug', 'ops']),
     run: async (a) => { const p = await api('api_site_edit_page', TOKEN, a.slug, a.ops); changed(); return `# ${p.title}\n\n` + pageText(p.blocks).join('\n'); } },
 
