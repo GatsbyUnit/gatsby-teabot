@@ -483,9 +483,33 @@ function site_photos_version(){
   return PropertiesService.getScriptProperties().getProperty('SITE_PHOTOS_VERSION') || '';
 }
 
-function site_photos_changed(){
-  PropertiesService.getScriptProperties().setProperty('SITE_PHOTOS_VERSION', String(Date.now()));
-  CacheService.getScriptCache().remove('site:photos');
+// A new version of the photos. With a patch ({person id: small copy, '' = none}, a change made on the site) the cached
+// photos are brought up to date in place; otherwise they are read again, which takes about a minute.
+function site_photos_changed(patch){
+  var before = site_photos_version(), version = String(Date.now());
+  PropertiesService.getScriptProperties().setProperty('SITE_PHOTOS_VERSION', version);
+  var cached = null;
+  try { cached = patch ? cache_get_big('site:photos') : null; } catch (err) { cached = null; }
+  if (cached && cached.version === before && cached.photos){
+    Object.keys(patch).forEach(function(id){ if (patch[id]) cached.photos[id] = patch[id]; else delete cached.photos[id]; });
+    cached.version = version;
+    cache_put_big('site:photos', cached, 21600);
+  } else {
+    CacheService.getScriptCache().remove('site:photos');
+  }
+}
+
+// {version, photos, at}: from the cache, else read from the folder (about a minute for all the small copies). The
+// hourly sync (warm, after it let go of the lock) reads them again when they changed or the cached copy is getting
+// old, so visitors don't wait for that.
+function site_photos(warm){
+  var version = site_photos_version();
+  var cached = cache_get_big('site:photos');
+  var usable = cached && cached.version === version && (!warm || cached.at > Date.now() - 5 * 3600e3);
+  if (usable) return cached;
+  var out = {version: version, photos: site_photos_read(), at: Date.now()};
+  cache_put_big('site:photos', out, 21600);
+  return out;
 }
 
 // Hourly (site_refresh): a change made in the folder by hand (a small copy replaced or removed) reaches the site too.
@@ -514,11 +538,8 @@ function site_photos_read(){
 // {version, photos: {person id: data address}}
 function api_site_photos(key, token){
   if (!site_visitor(key, token, get_global_constants())) return null;
-  var cached = cache_get_big('site:photos');
-  if (cached && cached.version === site_photos_version()) return cached;
-  var out = {version: site_photos_version(), photos: site_photos_read()};
-  cache_put_big('site:photos', out, 21600);
-  return out;
+  var out = site_photos(false);
+  return {version: out.version, photos: out.photos};
 }
 
 function site_photo_ok(uri, max){
@@ -546,7 +567,9 @@ function api_site_save_photo(token, person_id, uri, large){
   lock.waitLock(20000);
   try {
     site_photo_files(person, uri ? site_photo_blob(uri, id + '.jpg') : null, uri ? site_photo_blob(large || uri, '') : null);
-    site_photos_changed();
+    var patch = {};
+    patch[id] = uri || '';
+    site_photos_changed(patch);
   } finally {
     lock.releaseLock();
   }

@@ -98,6 +98,7 @@ class SignedOut extends Error {}
 // works). Calls that only read are asked again after READ_PATIENCE_MS, twice; changes are never sent twice.
 const READS = new Set(['api_site_bundle', 'api_site_photos', 'api_site_people', 'api_site_access', 'api_page_icon', 'api_site_talks', 'api_site_slot']);
 const READ_PATIENCE_MS = 15e3;
+const SLOW_READS = new Set(['api_site_talks', 'api_site_photos']);   // the whole talk history; every photo (about a minute)
 
 // each attempt also goes to the anonymous diagnostics (telemetry.js): the call's name, time and outcome
 const track = (...a) => window.GatsbyTelemetry?.call(...a);
@@ -105,7 +106,7 @@ const track = (...a) => window.GatsbyTelemetry?.call(...a);
 async function api(fn, ...args) {
   for (let attempt = 1; ; attempt++) {
     const stop = READS.has(fn) ? new AbortController() : null;
-    const timer = stop && setTimeout(() => stop.abort(), fn === 'api_site_talks' ? 60e3 : READ_PATIENCE_MS);   // the whole history takes longer when not cached
+    const timer = stop && setTimeout(() => stop.abort(), SLOW_READS.has(fn) ? 60e3 : READ_PATIENCE_MS);   // these take longer when not cached
     const t0 = performance.now();
     let answered = false;
     try {

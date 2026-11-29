@@ -43,6 +43,7 @@ function run_sync(){
   } finally {
     lock.releaseLock();
   }
+  try { site_photos(true); } catch (err) { Logger.log('Could not refresh the site photos: ' + err); }   // up to a minute, so not under the lock
 }
 
 // GO_LIVE_ON: a scheduled end of the dry run, so the organiser can watch the digests for a few days first

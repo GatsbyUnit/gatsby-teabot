@@ -988,6 +988,32 @@ function drive_batch_answer(versions){
     (v === undefined ? 'HTTP/1.1 404 Not Found' + nl + 'Content-Type: application/json; charset=UTF-8' + nl + nl + '{"error": {"code": 404, "message": "File not found."}}'
                      : 'HTTP/1.1 200 OK' + nl + 'Content-Type: application/json; charset=UTF-8' + nl + 'Vary: Origin' + nl + nl + '{' + nl + '  "version": "' + v + '"' + nl + '}') + nl).join(nl) + nl + '--batch_Qx9--';
 }
+t('site photos: read once, kept warm by the hourly sync, a change on the site patched in place', () => {
+  var store = {}, reads = 0;
+  var saved = {cache: CacheService, read: site_photos_read, props: __props};
+  CacheService = {getScriptCache: () => ({get: k => (k in store ? store[k] : null), putAll: o => Object.assign(store, o),
+    getAll: ks => { var o = {}; ks.forEach(k => { if (k in store) o[k] = store[k]; }); return o; }, remove: k => { delete store[k]; }})};
+  site_photos_read = () => { reads++; return {a: 'data:image/jpeg;base64,AAAA', b: 'data:image/jpeg;base64,BBBB'}; };
+  __props = {SITE_PHOTOS_VERSION: '1'};
+  try {
+    assert.strictEqual(site_photos(false).photos.a, 'data:image/jpeg;base64,AAAA');
+    site_photos(false); site_photos(true);
+    assert.strictEqual(reads, 1);
+    site_photos_changed({a: 'data:image/jpeg;base64,CCCC', b: ''});
+    var now = site_photos(false);
+    assert.strictEqual(reads, 1);
+    assert.notStrictEqual(now.version, '1');
+    assert.deepStrictEqual(now.photos, {a: 'data:image/jpeg;base64,CCCC'});
+    var cached = cache_get_big('site:photos'); cached.at = Date.now() - 6 * 3600e3; cache_put_big('site:photos', cached, 60);
+    site_photos(false);
+    assert.strictEqual(reads, 1);
+    site_photos(true);
+    assert.strictEqual(reads, 2);
+    site_photos_changed();
+    site_photos(false);
+    assert.strictEqual(reads, 3);
+  } finally { CacheService = saved.cache; site_photos_read = saved.read; __props = saved.props; }
+});
 t('sheet cache: the versions out of a Drive batch answer, parts that failed left out', () => {
   assert.deepStrictEqual(drive_batch_versions(drive_batch_answer(['12', undefined, '7']), ['a', 'b', 'c']), {a: '12', c: '7'});
   assert.deepStrictEqual(drive_batch_versions('<html>quota</html>', ['a']), {});
