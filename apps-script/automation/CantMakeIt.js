@@ -17,6 +17,7 @@ function handon_deadline(row, role){
 }
 
 function can_hand_on(row, role, today){
+  if (is_own_talk(row, role)) return false;
   return (today || fmt_iso_date(start_of_today())) <= handon_deadline(row, role);
 }
 
@@ -66,6 +67,7 @@ function hand_on(row, role, from_id, ctx){
   var ids = role === 'tea' ? row.tea_ids : row.presenter_ids;
   if (ids.indexOf(from_id) < 0) throw new Error('This is not your duty (any more). Please reload the page.');
   if (role === 'presenter' && is_cancelled_title(row.title)) throw new Error('This talk is cancelled.');   // its tea (just tea) still happens
+  if (is_own_talk(row, role)) throw new Error(OWN_TALK_REFUSAL);
   if (!row.start || row.start.getTime() <= Date.now()) throw new Error('This slot is already over.');
   if (!is_live(ctx, row.type)) throw new Error('The tea bot does not look after ' + row.type + ' yet. Please ask the organiser.');
   var today = fmt_iso_date(start_of_today());

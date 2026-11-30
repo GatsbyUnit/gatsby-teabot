@@ -172,6 +172,7 @@ function tea_state(ctx, censored){
         cancelled: is_cancelled_title(row.title),
         usual: Object.keys(ctx.people).filter(function(id){ return id !== me.id && can_do_duty(ctx.people[id], row, duty); }),
         can_cancel: can_cancel(row, ctx, duty),
+        own_talk: is_own_talk(row, duty),
         can_hand_on: is_live(ctx, row.type) && !(duty === 'presenter' && is_cancelled_title(row.title)) && can_hand_on(row, duty),
         hand_on_until: fmt_day(parse_iso_date(handon_deadline(row, duty)))
       });

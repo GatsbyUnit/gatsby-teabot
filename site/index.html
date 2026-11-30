@@ -670,7 +670,7 @@
       card.appendChild(el('div', {class: 'row warn', style: 'margin-top:8px'}, [el('span', {text: '🚨 Cancellation tentative: waiting for the ' + d.cancel_pending.signer + ' to sign it off. Until then you are on duty.'}), undoCancel]));
     }
     var actions = el('div', {class: 'row', style: 'margin-top:10px'});
-    var open_duty = d.live && !(d.cancelled && d.duty === 'presenter');
+    var open_duty = d.live && !(d.cancelled && d.duty === 'presenter') && !d.own_talk;
     if (open_duty) actions.appendChild(el('button', {class: d.can_hand_on ? 'primary' : '', text: 'Can\'t make it', onclick: function(){ cantMakeIt(panel, d, people, msg); }}));
     if (open_duty && !d.tentative) actions.appendChild(el('button', {text: 'Swap', onclick: function(){ showSwap(panel, d, people, msg); }}));
     if (d.can_cancel && !d.cancel_pending) actions.appendChild(el('button', {class: 'alert', text: 'Cancel', onclick: function(){ showCancel(d, msg); }}));
@@ -679,6 +679,7 @@
     if (open_duty) card.appendChild(el('p', {class: 'muted', style: 'margin:8px 0 0;font-size:13px', text: d.can_hand_on
       ? 'Can\'t make it? Until ' + d.hand_on_until + ', the bot hands it to the next person in line, and you keep your turn.'
       : (d.tentative ? 'Tentative: you can swap or add a title once it is confirmed. ' : '') + 'Too close for the bot to hand it on: agree it with a colleague and use Swap.'}));
+    if (d.own_talk) card.appendChild(el('p', {class: 'muted', style: 'margin:8px 0 0;font-size:13px', text: 'Your upgrade talk: it stays yours, whatever your away dates say. If it has to move, please ask the organiser.'}));
     card.appendChild(panel);
     card.appendChild(msg);
     return card;

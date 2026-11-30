@@ -64,7 +64,7 @@ function takeable_slots(ctx){
     if (!row.start || row.start.getTime() <= Date.now() || is_tentative(row) || is_cancelled_title(row.title) || !is_live(ctx, row.type)) return;
     if (row.presenter_ids.indexOf(me.id) >= 0 || row.tea_ids.indexOf(me.id) >= 0) return;
     ['presenter', 'tea'].forEach(function(duty){
-      if (!can_do_duty(me, row, duty)) return;
+      if (!can_do_duty(me, row, duty) || is_own_talk(row, duty)) return;
       (duty === 'tea' ? row.tea_ids : row.presenter_ids).forEach(function(id){
         if (!ctx.people[id]) return;
         out.push({row_id: row.id, duty: duty, from: id, from_name: ctx.people[id].name, type: row.type + (row.csnjc ? ' (CSNJC)' : ''),

@@ -1612,6 +1612,25 @@ ap_t('autopilot away check: a guest speaker slot belongs to the guest, whoever e
   assert.deepStrictEqual(auto_recheck('MLJC', w.c, '2026-11-23', load_auto_state('MLJC')), []);
   assert.deepStrictEqual([W.on('2027-01-04').presenter_ids, W.mails], [['an'], []]);
 });
+ap_t('an upgrade talk stays with its presenter: no away hand-over, no "Can\\'t make it", no swap or take-over; its tea duty is ordinary', () => {
+  var w = ap_world({auto: ['MLJC', 'talks'], today: '2026-11-30',
+                    rows: [ap_row('u1', 'MLJC', '2027-01-18T13:30:00Z', ['an'], [], {title: 'Upgrade talk'}),
+                           ap_row('u2', 'Research Talk', '2027-01-25T15:00:00Z', ['cy'], ['di'], {title: 'Upgrade talk'})],
+                    away: {an: [['2027-01-18', '2027-01-18']], cy: [['2027-01-25', '2027-01-25']], di: [['2027-01-25', '2027-01-25']]}}), W = w.W, c = w.c;
+  var get = id => W.rows.filter(r => r.id === id)[0];
+  auto_recheck('MLJC', c, '2026-11-30', load_auto_state('MLJC'));
+  auto_recheck('talks', c, '2026-11-30', load_auto_state('talks'));
+  assert.deepStrictEqual(get('u1').presenter_ids, ['an'], 'away on the day of their upgrade: still theirs');
+  assert.deepStrictEqual(get('u2').presenter_ids, ['cy']);
+  assert.notDeepStrictEqual(get('u2').tea_ids, ['di'], 'tea duty at an upgrade talk is handed on as usual');
+  assert.deepStrictEqual(W.to('an@x').concat(W.to('cy@x')), []);
+  assert.strictEqual(can_hand_on(get('u1'), 'presenter', '2026-11-30'), false);
+  assert.throws(() => hand_on(get('u1'), 'presenter', 'an', c), /upgrade talk/);
+  assert.throws(() => apply_swap(get('u1'), 'presenter', 'an', 'bo', c), /upgrade talk/);
+  assert.deepStrictEqual(get('u1').presenter_ids, ['an']);
+  var note = away_clash_note('an', parse_iso_date('2027-01-18'), parse_iso_date('2027-01-18'), c);
+  assert.ok(note.indexOf('Your upgrade talk stays yours') >= 0 && note.indexOf('hands this') < 0, note);
+});
 ap_t('autopilot: a removed slot is dropped, never finalised, and never planned again', () => {
   var w = ap_world(), W = w.W;
   W.run('2026-11-20');

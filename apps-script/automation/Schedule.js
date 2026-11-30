@@ -85,6 +85,14 @@ function is_upgrade(row){
   return UPGRADE_TYPES.indexOf(row.type) >= 0 && /\bupgrade\b/i.test(t) && !is_cancelled_title(t) && !/\[[^\]]*tentative\]/i.test(t);
 }
 
+// An upgrade talk is its presenter's own, not a rota turn someone else could give: the bot never hands it on (the
+// autopilot's away check, "Can't make it"), and it can't be swapped or taken over. Moving it is the organiser's job,
+// on the site. Its tea duty is an ordinary duty.
+const OWN_TALK_REFUSAL = 'This is an upgrade talk, so nobody else can give it. If it has to move, please ask the organiser.';
+function is_own_talk(row, role){
+  return role !== 'tea' && is_upgrade(row);
+}
+
 // Reads names back out of a calendar title: {csnjc, roles: {Presenter: [...], Tea: [...]}}, only the
 // roles the title shows. null if the title does not follow any known format.
 function parse_title(title, type){

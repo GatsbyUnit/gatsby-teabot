@@ -95,6 +95,7 @@ function validate_swap(row, duty, from_id, to_id, ctx, allow_tentative){
 
 // how.taken: the new person took the slot over on their own tea page (the email says so)
 function apply_swap(row, duty, from_id, to_id, ctx, how){
+  if (is_own_talk(row, duty)) throw new Error(OWN_TALK_REFUSAL);   // (an undo, which gives it back, is not a swap)
   validate_swap(row, duty, from_id, to_id, ctx);
   replace_on_duty(row, duty, from_id, to_id, ctx);
   log_row(ctx, 'swap', row.type, row.start, how && how.taken ? 'taken over' : 'swapped', (duty === 'tea' ? 'tea: ' : '') + names_of([from_id], ctx.people)[0] + ' -> ' + names_of([to_id], ctx.people)[0]);

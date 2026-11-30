@@ -95,6 +95,7 @@ function auto_recheck(rota, ctx, today, st){
   rows.forEach(function(r){
     var t = sched_talk(r);
     on_duty(r).forEach(function(d){
+      if (is_own_talk(r, d.role)) return;   // an upgrade talk stays with its presenter
       var a = away_of(d.id);
       if (sched_overlap(t.date, t.date_end || t.date, a.from, a.until)) clashes.push({row: r, role: d.role, id: d.id});
     });
@@ -339,7 +340,7 @@ function duty_name(row, role){
 function away_clash_note(person_id, from, to, ctx){
   var auto = ctx.settings.auto_rotas || [];
   var handover_from = add_days(start_of_today(), AUTO_HANDOVER_DAYS + 1);
-  var hand = [], button = [], swap = [];
+  var hand = [], button = [], swap = [], own = [];
   ALL_TYPES.forEach(function(type){
     load_rows(type, add_days(from, -6), to, ctx).forEach(function(r){
       if (is_cancelled_title(r.title)) return;
@@ -347,7 +348,8 @@ function away_clash_note(person_id, from, to, ctx){
       var duty = on_duty(r).filter(function(d){ return d.id === person_id; })[0];
       if (!duty || !sched_overlap(t.date, t.date_end || t.date, [fmt_iso_date(from)], [fmt_iso_date(to)])) return;
       var name = duty_name(r, duty.role);
-      if (auto.indexOf(rota_of_type(r.type)) >= 0 && r.start >= handover_from) hand.push(name);
+      if (is_own_talk(r, duty.role)) own.push(name);
+      else if (auto.indexOf(rota_of_type(r.type)) >= 0 && r.start >= handover_from) hand.push(name);
       else if (can_hand_on(r, duty.role)) button.push(name);
       else swap.push(name);
     });
@@ -356,6 +358,7 @@ function away_clash_note(person_id, from, to, ctx){
   if (hand.length) out += ' Tomorrow morning the bot hands this to the next free person and emails you both: ' + hand.join('; ') + '.';
   if (button.length) out += ' You are still down for this; press "Can\'t make it" on it and the bot hands it to the next person in line: ' + button.join('; ') + '.';
   if (swap.length) out += ' You are still down for this, so please ask someone to swap: ' + swap.join('; ') + '.';
+  if (own.length) out += ' Your upgrade talk stays yours; if it has to move, please ask the organiser: ' + own.join('; ') + '.';
   return out;
 }
 
