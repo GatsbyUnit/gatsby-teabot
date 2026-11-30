@@ -1660,6 +1660,7 @@ ap_t('can\\'t make it: the next person in line takes over, passes on down the qu
   var w = ap_world({rows: [ap_row('s', 'MLJC', '2027-01-11T13:30:00Z', ['cy']), ap_row('near', 'MLJC', '2026-11-30T13:30:00Z', ['di'])]}), W = w.W, c = w.c;
   c.settings.PAGE_URL = 'https://page'; __props = {};
   var uuid = Utilities.getUuid; Utilities.getUuid = () => require_crypto.randomUUID();
+  var real_now = Date.now; Date.now = () => Date.parse('2026-11-26T12:00:00Z');   // the clock too, so 'near' stays ahead
   try {
   W.day('2026-11-26');
   var find = id => W.rows.filter(r => r.id === id)[0];
@@ -1670,10 +1671,14 @@ ap_t('can\\'t make it: the next person in line takes over, passes on down the qu
   assert.ok(W.to('an@x')[0].text.indexOf('You take over from Cy,') >= 0);
   var cy = W.to('cy@x')[0];
   assert.ok(cy.subject === '🤖 Handed on: presenting at MLJC on Mon 11 Jan 2027' && /keep your turn/.test(cy.text) && /https:\\/\\/page\\?undo=[0-9a-f]{32}/.test(cy.text), cy.text);
+  assert.ok(/Away that day\\? Next time, just add it to your away dates on your tea page <https:\\/\\/page\\/\\?t=cy>/.test(cy.text), 'no away dates: a nudge to use them next time');
   assert.deepStrictEqual(W.to('org@x'), [], 'the organiser only hears when nobody is free');
   W.day('2026-11-26');
+  W.away.an = [['2027-01-10', '2027-01-12']];
   hand_on(find('s'), 'presenter', 'an', c);
   assert.deepStrictEqual(find('s').presenter_ids, ['bo'], 'passes on down the queue, not back to cy');
+  var an = W.to('an@x').filter(m => /Handed on/.test(m.subject))[0];
+  assert.ok(an && /keep your turn/.test(an.text) && an.text.indexOf('Away that day') < 0, 'away dates already cover it: no nudge');
   W.day('2026-11-26');
   W.away.di = [['2027-01-01', '2027-01-20']];
   hand_on(find('s'), 'presenter', 'bo', c);
@@ -1687,7 +1692,7 @@ ap_t('can\\'t make it: the next person in line takes over, passes on down the qu
   } finally { to_row = saved[0]; notion_get_page = saved[1]; }
   assert.throws(() => hand_on(find('near'), 'presenter', 'di', c), /less than 12 days away/);
   assert.throws(() => hand_on(find('s'), 'presenter', 'cy', c), /not your duty/);
-  } finally { Utilities.getUuid = uuid; }
+  } finally { Utilities.getUuid = uuid; Date.now = real_now; }
 });
 ap_t('can\\'t make it, undone straight away: the slot goes back and the person may be picked again', () => {
   var w = ap_world({rows: [ap_row('s', 'MLJC', '2027-01-11T13:30:00Z', ['cy'], [], {title: '[MLJC Tentative]'})]}), W = w.W, c = w.c;

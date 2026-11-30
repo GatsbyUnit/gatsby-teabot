@@ -3,7 +3,8 @@
 // email, which says until when, as do the later reminders: Cron Jobs TeaPageLink.js, same HANDON_DAYS, tests check),
 // the bot hands the duty to the next free person in line by the scheduling rules (fairness queue, away dates, nobody presenting within a week of
 // it, nobody already on the slot), straight away. The one who handed it on keeps their turn; the new person's
-// counts. Both are emailed; the one who handed it on gets a link to undo it. The new person can press "Can't make
+// counts. Both are emailed; the one who handed it on gets a link to undo it and, unless their away dates already
+// cover the slot, a nudge to add away dates next time (the autopilot then hands it on by itself). The new person can press "Can't make
 // it" too: the duty passes on down the queue and never back to anyone who passed it on (Script Properties
 // passed:<slot id>|<duty>, until the slot is over). Nobody free: nothing changes, the person and the organiser
 // are told. Closer than that: swap with a colleague, or cancel as a last resort.
@@ -77,7 +78,8 @@ function hand_on(row, role, from_id, ctx){
   var rota = rota_of_type(row.type);
   var past = sched_past(rota, row.start, row.start, [row.id], ctx);
   var exclude = row.presenter_ids.concat(row.tea_ids).concat(passed_ids(row.id, role));
-  var to = sched_pick(sched_talk(row), role, past, lazy_sched_people(rota, ctx), exclude);
+  var t = sched_talk(row);
+  var to = sched_pick(t, role, past, lazy_sched_people(rota, ctx), exclude);
   var from_name = mail_name(from_id, ctx.people);   // emails: first names
   var slot = fmt_day(row.start) + (row.type === 'Coffee Cleaning' ? '' : ', ' + fmt_time(row.start)) + ', ' + row.type;
   var organiser = auto_organiser(rota, ctx).split(',')[0].trim();
@@ -101,13 +103,20 @@ function hand_on(row, role, from_id, ctx){
   ], ctx.constants, {as: rota});
   var undo = page_link(ctx.settings, {undo: new_swap_undo(row, role, from_id, to)});
   var me = ctx.people[from_id];
-  if (me && me.email) send_mail(me.email, with_emoji(row, role, 'Handed on: ' + duty_name(row, role)), [
-    'You can\'t make it, so the bot has handed it to the next person in line, **' + to_name + '**, who has been told:',
-    {table: [['Slot', slot], ['Now', to_name]]},
-    'You keep your turn, so you will be scheduled again sooner.',
-    'Pressed by mistake? You can undo it (until the slot, as long as nothing else changed):',
-    {link: 'Undo: give it back to me', url: undo}
-  ], ctx.constants, organiser ? {reply_to: organiser} : {});
+  if (me && me.email){
+    // away then? Next time away dates do it by themselves (Autopilot.js); not for those whose away dates already say so
+    var away = sched_away(me);
+    var hint = sched_overlap(t.date, t.date_end || t.date, away.from, away.until) ? [] :
+      ['Away that day? Next time, just add it to your away dates on [your tea page](' + tea_page_link_for(from_id, ctx) + '): until three weeks before a slot, the bot then hands it on by itself.'];
+    send_mail(me.email, with_emoji(row, role, 'Handed on: ' + duty_name(row, role)), [
+      'You can\'t make it, so the bot has handed it to the next person in line, **' + to_name + '**, who has been told:',
+      {table: [['Slot', slot], ['Now', to_name]]},
+      'You keep your turn, so you will be scheduled again sooner.'
+    ].concat(hint, [
+      'Pressed by mistake? You can undo it (until the slot, as long as nothing else changed):',
+      {link: 'Undo: give it back to me', url: undo}
+    ]), ctx.constants, organiser ? {reply_to: organiser} : {});
+  }
   return 'Done: ' + to_name + ' is next in line and takes it over; you both got an email. You keep your turn.';
 }
 
