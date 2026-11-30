@@ -14,7 +14,7 @@
 // mode 'reason' (default): who, their reason and, when they cancelled their own, what they could have done instead
 // and how they knew in advance; mode 'neutral' (a private reason): only that it is cancelled and by whom; the
 // reason then stays with the tsar. mode 'none' (tsars only): no announcement, the old emails. Every announcement
-// ends with the title of the tsar who signed it off or cancelled it, like a letter ("The TNJC Tsar").
+// ends with the title of the tsar who signed it off or cancelled it, like a letter ("— the TNJC Tsar").
 
 const REASON_MARK = '⟨reason⟩';   // the reason's place in a preview (the page fills in what is typed)
 
@@ -88,8 +88,8 @@ function cancel_announcement(row, role, ctx, by, mode, reason, opts){
   // the first line: a member is named ("Nikolai has cancelled the TNJC on …"); a tsar signs at the end instead
   var opening = by.id ? '**' + who + '** has cancelled the ' + what + ' ' + (coffee ? 'in ' : 'on ') + '**' + when + '**.'
     : 'The ' + what + ' ' + (coffee ? 'in ' : 'on ') + '**' + when + '** ' + (opts.drop_tea ? 'are' : 'is') + ' cancelled.';
-  // signed like a letter, by the tsar who signed it off or cancelled it ("The TNJC Tsar")
-  var sign_off = by.signed ? 'The ' + by.signed : by.id ? '' : who;
+  // signed like a letter, by the tsar who signed it off or cancelled it ("— the TNJC Tsar")
+  var sign_off = by.signed ? '— the ' + by.signed : by.id ? '' : '— ' + who.replace(/^The /, 'the ');
   var blocks;
   if (mode === 'neutral'){   // a private reason: a short note
     blocks = [opening];
