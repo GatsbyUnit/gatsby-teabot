@@ -1727,15 +1727,16 @@ t('cancellation announced: to the group, with the reason, what they could have d
     .forEach(x => assert.ok(text.replace(/\\*\\*/g, '').replace(/\\s+/g, ' ').indexOf(x) >= 0, x + ' in: ' + text));
   assert.ok(!/death|silence|RIP|disappointed/i.test(text));
   var signed = blocks_to_text(cancel_announcement(r, 'presenter', c, {id: 'b', signed: 'Tea Tsar'}, 'reason', 'x').blocks);
-  assert.ok(signed.trim().endsWith('Signed off by the Tea Tsar.'), signed);
+  assert.ok(/\\n\\s*The Tea Tsar$/.test(signed.trim()) && signed.indexOf('Signed off') < 0, signed);
 });
 t('cancellation announced, private reason: a neutral note, the name stays; no separate email to the organiser (they saw the reason when signing off)', () => {
   var c = ann_ctx(), r = row({type: 'Tea Talk', presenter_ids: ['b'], tea_ids: [], start: new Date(Date.now() + 20 * 864e5)});
   var a = cancel_announcement(r, 'presenter', c, {id: 'b'}, 'neutral', 'family matter');
   var text = blocks_to_text(a.blocks);
-  assert.ok(text.indexOf('is cancelled (Nikolai)') >= 0 && text.indexOf('family matter') < 0 && text.indexOf('could have') < 0, text);
+  assert.ok(text.replace(/\\*\\*/g, '').indexOf('Nikolai has cancelled the tea talk on ') === 0 && text.indexOf('family matter') < 0 && text.indexOf('could have') < 0, text);
   var tsarNote = blocks_to_text(cancel_announcement(r, 'presenter', c, {title: 'The Tea Tsar'}, 'neutral', 'family matter').blocks);
-  assert.ok(tsarNote.indexOf('is cancelled (the Tea Tsar)') >= 0 && tsarNote.indexOf('could have') < 0, tsarNote);
+  assert.ok(tsarNote.replace(/\\*\\*/g, '').indexOf('The tea talk on ') === 0 && / is cancelled\\.\\n/.test(tsarNote) && /\\n\\s*The Tea Tsar$/.test(tsarNote.trim())
+            && tsarNote.indexOf('(') < 0 && tsarNote.indexOf('could have') < 0, tsarNote);
   var got = [], saved = send_mail; send_mail = function(to, subject, blocks, k, o){ got.push([to, subject, (o || {}).cc, blocks_to_text(blocks)]); };
   try { send_cancel_announcement(r, 'presenter', c, {id: 'b'}, 'neutral', 'family matter'); } finally { send_mail = saved; }
   assert.strictEqual(got.length, 1);
@@ -1750,7 +1751,10 @@ t('cancellation announced: tea duty goes to the list of the talk too, the presen
   assert.deepStrictEqual(cancel_announcement(row({csnjc: true, start: soon}), 'presenter', c, {id: 'b'}, 'reason', 'x').to, ['csnjclist@x']);
   var t2 = cancel_announcement(row({start: soon}), 'presenter', c, {title: 'The TNJC Tsar'}, 'reason', 'speaker ill');
   var text = blocks_to_text(t2.blocks);
-  assert.ok(text.indexOf('The TNJC Tsar has cancelled the TNJC') >= 0 && text.indexOf('could have') < 0 && t2.to[0] === 'tnjclist@x', text);
+  assert.ok(text.replace(/\\*\\*/g, '').indexOf('The TNJC on ') === 0 && text.indexOf('The reason: "speaker ill"') >= 0 && /\\n\\s*The TNJC Tsar$/.test(text.trim())
+            && text.indexOf('could have') < 0 && t2.to[0] === 'tnjclist@x', text);
+  var both = blocks_to_text(cancel_announcement(row({type: 'Research Talk', presenter_ids: ['b'], tea_ids: ['a'], start: soon}), 'presenter', c, {title: 'The Tea Tsar'}, 'neutral', 'x', {drop_tea: true}).blocks);
+  assert.ok(/research talk and the tea on .* are cancelled\\./.test(both.replace(/\\*\\*/g, '')), both);
   var pv = cancel_preview(row({start: soon}), 'presenter', c, {id: 'b'});
   assert.ok(pv.to === 'the TNJC list (everyone on it)' && pv.copies === 'you and the TNJC Tsar' && pv.reason.text.indexOf(pv.mark) >= 0 && pv.neutral.text.indexOf(pv.mark) < 0);
 });
@@ -1776,14 +1780,14 @@ t('cancelling your own duty is tentative until the rota\\'s tsar signs it off; t
     assert.ok(/^Tentative: the TNJC Tsar has to sign it off/.test(msg), msg);
     assert.deepStrictEqual(patched, [], 'nothing changes yet');
     assert.deepStrictEqual(got.map(m => m.to), ['org@x', 'nikolai@x']);
-    assert.ok(/To sign off: Nikolai wants to cancel the TNJC/.test(got[0].subject) && /\\?cancel=[0-9a-f]{32}/.test(got[0].text) && got[0].text.indexOf('Signed off by the TNJC Tsar.') >= 0, got[0].text);
+    assert.ok(/To sign off: Nikolai wants to cancel the TNJC/.test(got[0].subject) && /\\?cancel=[0-9a-f]{32}/.test(got[0].text) && /\\n\\s*The TNJC Tsar\\s*$/.test(got[0].text), got[0].text);
     assert.ok(/Tentative: your cancellation/.test(got[1].subject) && /tentative/.test(got[1].text), got[1].text);
     var code = cancel_requests()[0].code; got = [];
     assert.strictEqual(cancel_request_info(code, c).who, 'Nikolai');
     var done = answer_cancellation(code, true, c);
     assert.ok(/^Signed off/.test(done), done);
     assert.strictEqual(slot.title, 'Cancelled');
-    assert.ok(got.some(m => m.to === 'tnjclist@x' && /cancelled by Nikolai/.test(m.subject) && m.text.trim().endsWith('Signed off by the TNJC Tsar.')), JSON.stringify(got));
+    assert.ok(got.some(m => m.to === 'tnjclist@x' && /cancelled by Nikolai/.test(m.subject) && /\\n\\s*The TNJC Tsar$/.test(m.text.trim())), JSON.stringify(got));
     assert.strictEqual(JSON.parse(__props.cancelcount).counts.b, 1);
     assert.throws(() => answer_cancellation(code, true, c), /already been signed off/);
     // turned down

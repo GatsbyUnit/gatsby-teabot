@@ -13,7 +13,8 @@
 //                       and the organiser;
 // mode 'reason' (default): who, their reason and, when they cancelled their own, what they could have done instead
 // and how they knew in advance; mode 'neutral' (a private reason): only that it is cancelled and by whom; the
-// reason then goes to the organiser alone. mode 'none' (tsars only): no announcement, the old emails.
+// reason then stays with the tsar. mode 'none' (tsars only): no announcement, the old emails. Every announcement
+// ends with the title of the tsar who signed it off or cancelled it, like a letter ("The TNJC Tsar").
 
 const REASON_MARK = '⟨reason⟩';   // the reason's place in a preview (the page fills in what is typed)
 
@@ -84,13 +85,17 @@ function cancel_announcement(row, role, ctx, by, mode, reason, opts){
   var talk = role === 'presenter';
   var tea_on = talk && !opts.drop_tea && row.tea_ids.filter(function(id){ return id !== by.id; }).length > 0;
   var subject = with_emoji(row, role, cap(what) + ' ' + (coffee ? 'in the week of ' : 'on ') + fmt_day(row.start) + ' cancelled' + (by.id ? ' by ' + who : ''));
+  // the first line: a member is named ("Nikolai has cancelled the TNJC on …"); a tsar signs at the end instead
+  var opening = by.id ? '**' + who + '** has cancelled the ' + what + ' ' + (coffee ? 'in ' : 'on ') + '**' + when + '**.'
+    : 'The ' + what + ' ' + (coffee ? 'in ' : 'on ') + '**' + when + '** ' + (opts.drop_tea ? 'are' : 'is') + ' cancelled.';
+  // signed like a letter, by the tsar who signed it off or cancelled it ("The TNJC Tsar")
+  var sign_off = by.signed ? 'The ' + by.signed : by.id ? '' : who;
   var blocks;
   if (mode === 'neutral'){   // a private reason: a short note
-    blocks = [cap(what) + ' ' + (coffee ? 'in ' : 'on ') + '**' + when + '** is cancelled (' + (by.id ? who : who.replace(/^The /, 'the ')) + ').'];
+    blocks = [opening];
     if (tea_on) blocks.push('Tea still happens, so come anyway: it is just tea this time.');
   } else {
-    blocks = ['**' + who + '** has cancelled the ' + what + ' ' + (coffee ? 'in ' : 'on ') + '**' + when + '**.',
-              (by.id ? 'Their reason: ' : 'The reason: ') + '"' + (reason === null || reason === undefined ? REASON_MARK : reason) + '"'];
+    blocks = [opening, (by.id ? 'Their reason: ' : 'The reason: ') + '"' + (reason === null || reason === undefined ? REASON_MARK : reason) + '"'];
     if (tea_on) blocks.push('Tea still happens, so come anyway: it is just tea this time.');
     if (role === 'tea' && !coffee) blocks.push('So nobody is bringing tea and snacks this time, unless someone steps in.');
     if (by.id){
@@ -100,7 +105,7 @@ function cancel_announcement(row, role, ctx, by, mode, reason, opts){
       if (opts.rank) blocks.push(opts.rank);
     }
   }
-  if (by.signed) blocks.push('Signed off by the ' + by.signed + '.');
+  if (sign_off) blocks.push(sign_off);
   var cc = [];
   if (by.id) cc = cc.concat(emails_of([by.id], ctx.people));
   cc = cc.concat(emails_of(talk ? row.tea_ids : row.presenter_ids, ctx.people));   // the others on the slot
