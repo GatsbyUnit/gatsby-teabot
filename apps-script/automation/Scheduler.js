@@ -250,12 +250,15 @@ function open_duties(row){
   return out;
 }
 
-// assigns people to the open duties of all future tentative slots of the rota; the people already on a slot stay,
-// and a cancelled slot is never filled
-function fill_slots(rota, ctx){
-  var tentative = tentative_rows(rota, ctx).filter(function(r){ return r.start >= start_of_today() && !is_cancelled_title(r.title); });
+// assigns people to the open duties of all future tentative slots of the rota, and of `extra` slots (the autopilot's
+// upgrade talks, confirmed by hand with their tea open); the people already on a slot stay, and a cancelled slot is
+// never filled. added: {slot id: {presenter: [ids], tea: [ids]}}, who was put on.
+function fill_slots(rota, ctx, extra){
+  var tentative = tentative_rows(rota, ctx).concat(extra || [])
+    .filter(function(r){ return r.start >= start_of_today() && !is_cancelled_title(r.title); })
+    .sort(function(a, b){ return a.start - b.start; });
   var to_fill = tentative.filter(function(r){ return open_duties(r).length > 0; });
-  if (!to_fill.length) return {filled: [], unfilled: [], warnings: ['No tentative slot is missing a presenter or tea person.']};
+  if (!to_fill.length) return {filled: [], unfilled: [], warnings: ['No tentative slot is missing a presenter or tea person.'], added: {}};
 
   var past = sched_past(rota, to_fill[0].start, to_fill[to_fill.length - 1].start, to_fill.map(function(r){ return r.id; }), ctx);
   var warnings = [];
@@ -263,11 +266,13 @@ function fill_slots(rota, ctx){
   people.filter(function(p){ return !ctx.people[p.id].away_sheet; }).forEach(function(p){ warnings.push(p.name + ' has no away-dates sheet, treated as always available'); });
 
   var result = sched_main(to_fill.map(sched_talk), past, people, rota === 'talks' ? 'ResearchTeaTalks' : rota);
-  var filled = [], unfilled = [];
+  var filled = [], unfilled = [], put_on = {};
   result.forEach(function(t){
     var row = to_fill.filter(function(r){ return r.id === t.id; })[0];
-    var added = t.presenter.filter(function(id){ return row.presenter_ids.indexOf(id) < 0; })
-      .concat(t.tea.filter(function(id){ return row.tea_ids.indexOf(id) < 0; }));
+    var new_presenters = t.presenter.filter(function(id){ return row.presenter_ids.indexOf(id) < 0; });
+    var new_tea = t.tea.filter(function(id){ return row.tea_ids.indexOf(id) < 0; });
+    var added = new_presenters.concat(new_tea);
+    if (added.length) put_on[t.id] = {presenter: new_presenters, tea: new_tea};
     var still_open = open_duties({type: t.type, presenter_ids: t.presenter, tea_ids: t.tea, guest: row.guest});
     var props = {
       'Presenter': {relation: t.presenter.map(function(id){ return {id: hyphenate_id(id)}; })},
@@ -282,7 +287,7 @@ function fill_slots(rota, ctx){
     (added.length ? filled : unfilled).push(line);
   });
   log_row(ctx, 'schedule', rota, null, 'filled slots', filled.length + ' filled, ' + unfilled.length + ' without anyone');
-  return {filled: filled, unfilled: unfilled, warnings: warnings};
+  return {filled: filled, unfilled: unfilled, warnings: warnings, added: put_on};
 }
 
 function sched_talk(row){

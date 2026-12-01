@@ -599,6 +599,15 @@ t('talk titles: any member sets the title and description of any talk, not on te
     notion_get_page = slot('Research Talk', 'Old title');
     assert.throws(() => api_title('tok', 's1', 'Cancelled: ill', ''), /Nobody can take over/);
     assert.strictEqual(patched, null);
+    notion_get_page = slot('Research Talk', 'Upgrade talk');   // an upgrade talk stays one, whatever title it gets
+    api_title('tok', 's1', 'Deep nets', '');
+    assert.strictEqual(patched.Title.title[0].text.content, 'Upgrade talk: Deep nets');
+    api_title('tok', 's1', 'My upgrade: deep nets', '');
+    assert.strictEqual(patched.Title.title[0].text.content, 'My upgrade: deep nets');
+    api_title('tok', 's1', ' ', '');
+    assert.strictEqual(patched.Title.title[0].text.content, 'Upgrade talk');
+    notion_get_page = slot('Just Tea', 'Upgrade drinks');
+    assert.throws(() => api_title('tok', 's1', 'x', ''), /no talk/);
   } finally { page_context = saved[0]; notion_get_page = saved[1]; notion_patch_page = saved[2]; log_row = saved[3]; }
 });
 t('report an issue: the tea tsar by the name in the identity sheet, with the first address of their cell', () => {
@@ -1696,6 +1705,26 @@ ap_t('an upgrade talk stays with its presenter: no away hand-over, no "Can\\'t m
   assert.deepStrictEqual(get('u1').presenter_ids, ['an']);
   var note = away_clash_note('an', parse_iso_date('2027-01-18'), parse_iso_date('2027-01-18'), c);
   assert.ok(note.indexOf('Your upgrade talk stays yours') >= 0 && note.indexOf('hands this') < 0, note);
+});
+ap_t('autopilot: an upgrade talk added by hand ahead of the plan gets its tea person when the window reaches it, who is told', () => {
+  var w = ap_world({auto: ['talks'], today: '2026-12-21', people: ['an', 'bo', 'cy', 'di', 'ed', 'fi'],
+                    rows: [ap_row('u1', 'Research Talk', '2027-01-04T15:00:00Z', ['cy'], [], {title: 'Upgrade talk: deep nets'}),
+                           ap_row('u2', 'Research Talk', '2027-02-08T15:00:00Z', ['an'], [], {title: 'Upgrade talk'}),
+                           ap_row('u3', 'MLJC', '2027-01-04T13:30:00Z', ['bo'], [], {title: 'Upgrade talk'})]}), W = w.W;
+  w.c.settings.auto_weeks = 2;   // plans 31 Dec - 10 Jan
+  var get = id => W.rows.filter(r => r.id === id)[0];
+  W.run('2026-12-21');
+  assert.deepStrictEqual(get('u1').presenter_ids, ['cy'], 'the presenter stays');
+  assert.strictEqual(get('u1').tea_ids.length, 1);
+  assert.notStrictEqual(get('u1').tea_ids[0], 'cy');
+  assert.strictEqual(get('u1').title, 'Upgrade talk: deep nets', 'still an upgrade talk, not finalised');
+  assert.strictEqual(W.rows.filter(r => r.type === 'Research Talk' && fmt_iso_date(r.start) === '2027-01-04').length, 1, 'no second research talk that day');
+  var tea = W.to(get('u1').tea_ids[0] + '@x').filter(m => /Tea duty on Mon 4 Jan 2027/.test(m.subject));
+  assert.strictEqual(tea.length, 1, JSON.stringify(W.mails));
+  assert.ok(/It is on the calendar/.test(tea[0].text), tea[0].text);
+  assert.deepStrictEqual([get('u2').tea_ids, get('u3').tea_ids, get('u3').presenter_ids], [[], [], ['bo']], 'beyond the window, and a journal club (no tea): left alone');
+  W.run('2026-12-28');
+  assert.strictEqual(W.mails.filter(m => /Tea duty on Mon 4 Jan/.test(m.subject)).length, 0, 'told once');
 });
 ap_t('autopilot: a removed slot is dropped, never finalised, and never planned again', () => {
   var w = ap_world(), W = w.W;

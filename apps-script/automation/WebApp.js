@@ -389,6 +389,7 @@ function api_title(token, row_id, title, description){
   title = String(title || '').trim().slice(0, 300);
   description = String(description || '').trim().slice(0, 6000);
   if (is_cancelled_title(title)) throw new Error('To cancel a talk, use "Nobody can take over?" on the presenter\'s tea page, or ask the organiser.');
+  title = upgrade_title(row, title);
   notion_patch_page(row.id, {
     'Title': {title: title ? [{text: {content: title}}] : []},
     'Description': {rich_text: chunk_text(description)}

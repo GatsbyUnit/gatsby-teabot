@@ -231,6 +231,16 @@ function auto_slot_keys(rota, win, ctx){
   return keys;
 }
 
+// the rota's upgrade talks in the window with a presenter but nobody on tea yet (added by hand before it was planned)
+function upgrade_rows_to_fill(rota, win, ctx){
+  if (win.from > win.to) return [];
+  var rows = [];
+  auto_types(rota).forEach(function(type){
+    rows = rows.concat(load_rows(type, parse_iso_date(win.from), parse_iso_date(win.to), ctx));
+  });
+  return rows.filter(function(r){ return is_upgrade(r) && (r.presenter_ids.length || r.guest) && open_duties(r).length > 0; });
+}
+
 function auto_plan(rota, ctx, today, st){
   var win = auto_window(ctx, today);
   var res = {created: [], skipped: [], holidays: [], made: []};
@@ -245,7 +255,13 @@ function auto_plan(rota, ctx, today, st){
     });
     save_auto_state(rota, st, today);   // at once: a run that times out while filling must not forget its slots
   }
-  var fill = fill_slots(rota, ctx);
+  // upgrade talks put on by hand ahead of the plan get their tea person with the rest, once the window reaches them;
+  // they are on the calendar already, so that person is told now
+  var upgrades = upgrade_rows_to_fill(rota, win, ctx);
+  var fill = fill_slots(rota, ctx, upgrades);
+  upgrades.forEach(function(r){
+    ((fill.added[r.id] || {}).tea || []).forEach(function(id){ duty_mail(r, 'tea', id, ctx, today, {}); });
+  });
   var live = sched_add_days(today, AUTO_REVIEW_DAYS);
   tentative_rows(rota, ctx).forEach(function(r){
     var p = st.planned[r.id];

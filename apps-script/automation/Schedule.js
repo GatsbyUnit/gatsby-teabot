@@ -85,6 +85,14 @@ function is_upgrade(row){
   return UPGRADE_TYPES.indexOf(row.type) >= 0 && /\bupgrade\b/i.test(t) && !is_cancelled_title(t) && !/\[[^\]]*tentative\]/i.test(t);
 }
 
+// A title given to an upgrade talk (by its presenter, on the site or the tea page) keeps it one: "Upgrade talk: <title>"
+// unless the new title says "upgrade" itself. site/rotas/edit.js shows the same straight away.
+const UPGRADE_TITLE = 'Upgrade talk';
+function upgrade_title(row, title){
+  if (!is_upgrade(row) || /\bupgrade\b/i.test(title)) return title;
+  return title ? UPGRADE_TITLE + ': ' + title : UPGRADE_TITLE;
+}
+
 // An upgrade talk is its presenter's own, not a rota turn someone else could give: the bot never hands it on (the
 // autopilot's away check, "Can't make it"), and it can't be swapped or taken over. Moving it is the organiser's job,
 // on the site. Its tea duty is an ordinary duty.

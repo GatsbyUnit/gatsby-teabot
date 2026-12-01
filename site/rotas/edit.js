@@ -766,6 +766,12 @@
     }
   });
 
+  // an upgrade talk stays one when it gets a title: "Upgrade talk: <title>", as upgrade_title in Schedule.js (titles
+  // are not edited here on tentative or cancelled slots)
+  const UPGRADE_TYPES = ['Research Talk', 'Tea Talk', 'External Seminar', 'TNJC', 'MLJC'];
+  const upgradeTitle = (s, title) => !UPGRADE_TYPES.includes(s.type) || !/\bupgrade\b/i.test(s.title) || /\bupgrade\b/i.test(title)
+    ? title : (title ? 'Upgrade talk: ' + title : 'Upgrade talk');
+
   // a talk's title and description, by any member (the tea page's api_title, which also updates the calendar)
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-edit-title]');
@@ -789,7 +795,8 @@
       button.disabled = true;
       button.textContent = 'Saving…';
       try {
-        const title = form.title.value.trim(), description = form.description.value.trim();
+        const description = form.description.value.trim();
+        const title = upgradeTitle(s, form.title.value.trim());
         const msg = await R.api('api_title', token(), s.id, title, description);
         putItem('schedule', { ...s, title, description });
         toast(msg);
