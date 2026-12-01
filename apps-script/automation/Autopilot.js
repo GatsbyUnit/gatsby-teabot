@@ -39,10 +39,21 @@ function auto_types(rota){
   return rota === 'talks' ? AUTO_TALK_TYPES : [SLOT_PLANS[rota][0].type];
 }
 
+// The hourly sync can hold the script lock for up to six minutes, and the daily job may start while it does: then
+// the autopilot runs again AUTO_RETRY_MINUTES later (a one-off trigger), up to AUTO_RETRIES times a day, and only
+// after that does it give up until tomorrow (and the organiser hears).
+const AUTO_RETRY_HANDLER = 'run_autopilot_retry';
+const AUTO_RETRY_KEY = 'autopilot_retries';   // {day, n}
+const AUTO_RETRY_MINUTES = 10;
+const AUTO_RETRIES = 4;
+
 function run_autopilot(constants, settings){
-  if (!settings.auto_rotas.length || settings.dry_run) return;
+  if (!settings.auto_rotas.length || settings.dry_run) return 'off';
   var lock = LockService.getScriptLock();
-  if (!lock.tryLock(60 * 1000)) throw new Error('The calendar sync was busy for a minute; the autopilot tries again tomorrow.');
+  if (!lock.tryLock(60 * 1000)){
+    if (auto_retry_later()) return 'later';
+    throw new Error('The calendar sync was busy at all ' + (AUTO_RETRIES + 1) + ' of today\'s tries (' + AUTO_RETRY_MINUTES + ' minutes apart); the autopilot tries again tomorrow.');
+  }
   try {
     var ctx = make_context(constants, settings);
     var today = fmt_iso_date(start_of_today());
@@ -52,8 +63,42 @@ function run_autopilot(constants, settings){
       catch (err) { errors.push(rota + ': ' + (err && err.message ? err.message : err)); }
     });
     if (errors.length) throw new Error(errors.join('; '));
+    clear_failures('Autopilot');
+    return 'done';
   } finally {
     lock.releaseLock();
+  }
+}
+
+// true if another try is scheduled for today
+function auto_retry_later(){
+  var props = PropertiesService.getScriptProperties();
+  var today = fmt_iso_date(start_of_today());
+  var r = JSON.parse(props.getProperty(AUTO_RETRY_KEY) || '{}');
+  var n = r.day === today ? r.n : 0;
+  if (n >= AUTO_RETRIES) return false;
+  props.setProperty(AUTO_RETRY_KEY, JSON.stringify({day: today, n: n + 1}));
+  auto_retry_triggers_remove();
+  ScriptApp.newTrigger(AUTO_RETRY_HANDLER).timeBased().after(AUTO_RETRY_MINUTES * 60 * 1000).create();
+  Logger.log('The calendar sync is busy; the autopilot tries again in ' + AUTO_RETRY_MINUTES + ' minutes (try ' + (n + 2) + ').');
+  return true;
+}
+
+function auto_retry_triggers_remove(){
+  ScriptApp.getProjectTriggers().forEach(function(t){
+    if (t.getHandlerFunction() === AUTO_RETRY_HANDLER) ScriptApp.deleteTrigger(t);
+  });
+}
+
+// the one-off trigger from auto_retry_later
+function run_autopilot_retry(){
+  auto_retry_triggers_remove();   // used up (one-off triggers still count towards the project's limit)
+  var constants = get_global_constants();
+  try {
+    run_autopilot(constants, get_settings());
+  } catch (err) {
+    notify_error('Autopilot', err, constants);
+    throw err;
   }
 }
 

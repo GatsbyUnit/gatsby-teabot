@@ -28,12 +28,16 @@ const NO_EVENT_PREFIX = 'noevent:';
 function run_sync(){
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(30 * 1000)) return;
+  timing_start('sync');   // Timing.js
   var constants = get_global_constants();
+  tick('constants');
   try {
     var ctx = make_context(constants, get_settings());
+    tick('context');
     maybe_go_live(ctx);
     sync_all(ctx);
     if (!ctx.settings.dry_run) remind_swap_requests(ctx);
+    tick('swap reminders');
     slides_hourly(ctx);   // the emails after talks and the replies with slides (Slides.js); never stops the sync
     site_refresh(constants);
     clear_failures('Calendar sync');
@@ -44,6 +48,7 @@ function run_sync(){
     lock.releaseLock();
   }
   try { site_photos(true); } catch (err) { Logger.log('Could not refresh the site photos: ' + err); }   // up to a minute, so not under the lock
+  tick('photos');
 }
 
 // GO_LIVE_ON: a scheduled end of the dry run, so the organiser can watch the digests for a few days first
@@ -80,12 +85,16 @@ function sync_all(ctx){
   var mismatches = [];
   var links = 0;
   ctx.deleted_events = recently_deleted_events(ctx);
+  tick('deleted events');
   ctx.attendees = !ctx.settings.dry_run && ctx.settings.invite_types.length ? load_attendees(ctx) : null;
+  tick('guests');
   ctx.settings.sync_types.forEach(function(type){
     ctx.baseline = !props.getProperty(BASELINE_PREFIX + type);
     ctx.no_event = JSON.parse(props.getProperty(NO_EVENT_PREFIX + type) || '[]');
     var no_event_now = [];
-    load_rows(type, from, null, ctx).forEach(function(row){
+    var rows = load_rows(type, from, null, ctx);
+    tick(type + ' read ' + rows.length);
+    rows.forEach(function(row){
       var r = sync_row(row, ctx, today);
       if (r.finding){
         if (ctx.baseline) r.finding.silent = true;
@@ -101,14 +110,18 @@ function sync_all(ctx){
       props.setProperty(BASELINE_PREFIX + type, String(Date.now()));
       log_row(ctx, 'sync', type, null, 'first look', 'took stock without changing anything');
     }
+    tick(type + ' synced');
   });
   ctx.baseline = false;
   remove_off_calendar_events(ctx, today);
+  tick('off-calendar events');
   write_mismatches(mismatches, ctx);
   report_findings(findings, ctx);
+  tick('report');
   if (findings.length > 0 || links > 0) log_row(ctx, 'sync', '', null, 'run', findings.length + ' findings, ' + mismatches.length + ' open mismatches, ' + links + ' event descriptions with new or updated links');
   prune_state(add_days(from, -30));
   prune_invite_state(today);
+  tick('prune');
 }
 
 function sync_row(row, ctx, today){

@@ -30,7 +30,7 @@ function install_triggers(){
 }
 
 function remove_triggers(){
-  var ours = ['run_sync', 'refresh_swap_form', 'daily_maintenance', 'run_daily_reminders', 'on_swap_submit'];
+  var ours = ['run_sync', 'refresh_swap_form', 'daily_maintenance', 'run_daily_reminders', 'on_swap_submit', AUTO_RETRY_HANDLER];
   ScriptApp.getProjectTriggers().forEach(function(t){
     if (ours.indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t);
   });
@@ -72,6 +72,7 @@ function daily_maintenance(){
   var constants = get_global_constants();
   try {
     ensure_tokens(constants);
+    clear_failures('Daily maintenance');
   } catch (err) {
     notify_error('Daily maintenance', err, constants);
     throw err;

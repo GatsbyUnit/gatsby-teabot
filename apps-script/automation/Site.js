@@ -211,8 +211,11 @@ function site_forget(what){
 // it to be read; every change the bot writes drops it (notion_request).
 function site_refresh(constants){
   try { site_data(constants, true); } catch (err) { Logger.log('Could not refresh the site data: ' + err); }
+  tick('site data');
   try { site_talks(constants, true); } catch (err) { Logger.log('Could not refresh the past talks: ' + err); }
+  tick('past talks');
   try { site_photos_watch(); } catch (err) { Logger.log('Could not check the photos folder: ' + err); }
+  tick('photos folder');
 }
 
 function site_stale(){

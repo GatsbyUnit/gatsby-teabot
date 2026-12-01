@@ -14,6 +14,7 @@ function run_daily_reminders(){
   var failed = null;
   try {
     daily_reminders(constants, get_settings());
+    clear_failures('Organiser reminders');
   } catch (err) {
     notify_error('Organiser reminders', err, constants);
     failed = err;

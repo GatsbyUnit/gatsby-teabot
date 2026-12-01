@@ -391,6 +391,72 @@ t('hourly sync emails only after 3 failures in a row', () => { var m = []; send_
 t('other jobs email on the first failure', () => { var m = []; send_mail = function(to, subj){ m.push(subj); }; notify_error('Daily maintenance', new Error('x'), {tnjc_admin_email: 'a'}); assert.strictEqual(m.length, 1); });
 // error mails
 t('errors go to the tea tsar (the TNJC organiser when there is none), greeted by title', () => { var m = []; send_mail = function(to, subj, b, c, o){ m.push([to, o && o.cc, o && o.as]); }; notify_error('Daily maintenance', new Error('x'), {tnjc_admin_email: 'lena@x', admin_email: 'tsar@x'}); notify_error('Daily maintenance', new Error('x'), {tnjc_admin_email: 'lena@x', admin_email: ''}); assert.deepStrictEqual(m, [['tsar@x', undefined, 'tsar'], ['lena@x', undefined, 'tsar']]); });
+t('autopilot: a busy calendar sync means another try ten minutes later (one trigger at a time), up to four a day; success clears the failure count', () => {
+  var saved = {sa: ScriptApp, ls: LockService, mc: make_context, ar: autopilot_rota, sm: send_mail};
+  var triggers = [], made = [], busy = true, ran = [], m = [];
+  ScriptApp = {getProjectTriggers: () => triggers.slice(), deleteTrigger: t => { triggers = triggers.filter(x => x !== t); },
+    newTrigger: fn => ({timeBased: () => ({after: ms => ({create: () => { var t = {getHandlerFunction: () => fn, ms: ms}; triggers.push(t); made.push(t); return t; }})})})};
+  LockService = {getScriptLock: () => ({tryLock: () => !busy, releaseLock: () => {}})};
+  make_context = () => ({});
+  autopilot_rota = rota => { ran.push(rota); };
+  send_mail = (to, subj) => { m.push(subj); };
+  try {
+    delete __props[AUTO_RETRY_KEY]; clear_failures('Autopilot');
+    var settings = {auto_rotas: ['tnjc'], dry_run: false};
+    assert.strictEqual(run_autopilot({}, settings), 'later');
+    assert.strictEqual(triggers.length, 1); assert.strictEqual(triggers[0].getHandlerFunction(), 'run_autopilot_retry'); assert.strictEqual(triggers[0].ms, 600000);
+    for (var k = 0; k < 3; k++) assert.strictEqual(run_autopilot({}, settings), 'later');
+    assert.strictEqual(triggers.length, 1); assert.strictEqual(made.length, 4);
+    assert.throws(() => run_autopilot({}, settings), /busy at all 5 of today's tries/);
+    assert.strictEqual(made.length, 4); assert.deepStrictEqual(ran, []);
+    // the retry removes its used-up trigger; with the lock free it runs and clears the count
+    notify_error('Autopilot', new Error('x'), {tnjc_admin_email: 'a'});
+    busy = false;
+    var saved_gc = get_global_constants, saved_gs = get_settings;
+    get_global_constants = () => ({}); get_settings = () => settings;
+    try { run_autopilot_retry(); } finally { get_global_constants = saved_gc; get_settings = saved_gs; }
+    assert.strictEqual(triggers.length, 0); assert.deepStrictEqual(ran, ['tnjc']);
+    assert.strictEqual(__props['fail:Autopilot'], undefined);
+    // a new day starts the count again
+    busy = true; __props[AUTO_RETRY_KEY] = JSON.stringify({day: '2000-01-01', n: 4});
+    assert.strictEqual(run_autopilot({}, settings), 'later');
+    assert.strictEqual(JSON.parse(__props[AUTO_RETRY_KEY]).n, 1);
+    assert.strictEqual(run_autopilot({}, {auto_rotas: [], dry_run: false}), 'off');
+  } finally { ScriptApp = saved.sa; LockService = saved.ls; make_context = saved.mc; autopilot_rota = saved.ar; send_mail = saved.sm; delete __props[AUTO_RETRY_KEY]; clear_failures('Autopilot'); }
+});
+t('daily jobs: a run that works clears the failure count (so "the last N runs failed" counts runs in a row)', () => {
+  var saved = {dr: daily_reminders, ra: run_autopilot, tp: telemetry_prune, gc: get_global_constants, gs: get_settings, sm: send_mail, et: ensure_tokens};
+  var m = [];
+  send_mail = (to, subj) => { m.push(subj); }; get_global_constants = () => ({tnjc_admin_email: 'a'}); get_settings = () => ({});
+  run_autopilot = () => 'done'; telemetry_prune = () => 0;
+  try {
+    daily_reminders = () => { throw new Error('x'); };
+    assert.throws(() => run_daily_reminders());
+    assert.strictEqual(__props['fail:Organiser reminders'], '1');
+    daily_reminders = () => {};
+    run_daily_reminders();
+    assert.strictEqual(__props['fail:Organiser reminders'], undefined);
+    ensure_tokens = () => { throw new Error('x'); };
+    assert.throws(() => daily_maintenance());
+    ensure_tokens = () => {};
+    daily_maintenance();
+    assert.strictEqual(__props['fail:Daily maintenance'], undefined);
+  } finally { daily_reminders = saved.dr; run_autopilot = saved.ra; telemetry_prune = saved.tp; get_global_constants = saved.gc; get_settings = saved.gs; send_mail = saved.sm; ensure_tokens = saved.et; }
+});
+t('sync timings: one line per run under the hour it started, updated as it goes; nothing outside a timed run', () => {
+  var saved_log = console.log; console.log = () => {};
+  var keys = () => Object.keys(__props).filter(k => k.indexOf('timings:') === 0);
+  try {
+    keys().forEach(k => { delete __props[k]; }); TIMING = null;
+    tick('nothing');
+    assert.deepStrictEqual(keys(), []);
+    timing_start('sync'); tick('constants'); tick('context');
+    assert.strictEqual(keys().length, 1);
+    var k = keys()[0];
+    assert.ok(/^timings:sync:[0-9]{2}$/.test(k), k);
+    assert.ok(/^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} [0-9]+s: constants [0-9]+[.][0-9], context [0-9]+[.][0-9]$/.test(__props[k]), __props[k]);
+  } finally { console.log = saved_log; TIMING = null; keys().forEach(k => { delete __props[k]; }); }
+});
 t('tsars are greeted by their title, so they see why an email came to them', () => {
   var k = {admin_email: 'tsar@x', tnjc_admin_email: 'mc@x', mljc_admin_email: 'b@x, c@x', coffee_admin_email: ''};
   assert.strictEqual(tsar_greeting('mc@x', '', 'TNJC', k), 'Hi TNJC Tsar,');

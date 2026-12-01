@@ -575,11 +575,14 @@ function slides_hourly(ctx){
   try {
     var n = slides_mail_due(ctx);
     if (n) Logger.log('slides: asked ' + n);
+    clear_failures('Slides email');
   } catch (err) { notify_error('Slides email', err, ctx.constants, 3); }
+  tick('slides email');
   try {
     slides_inbox(ctx).forEach(function(what){ log_row(ctx, 'slides', '', null, 'reply', what); });
     clear_failures('Slides replies');
   } catch (err) { notify_error('Slides replies', err, ctx.constants, 3); }
+  tick('slides replies');
 }
 
 // Run once from the editor after deploying the Gmail permission (28 Nov 2026), so Google asks to allow it; the hourly
