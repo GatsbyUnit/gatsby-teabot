@@ -139,6 +139,11 @@ itself, every morning at 8:00:
   dates too, it moves on again the next morning. If nobody is free, nothing changes and the organiser is told once.
   Closer than 3 weeks, it is a swap on the tea page as before. The tea page says which of your slots new away dates
   hand on and which need a swap. The deadline in the emails is the day before the last check (slot − 22 days).
+- **Weekly days off** ("Never available on", e.g. a clinic every Monday afternoon): the person ticks the weekdays on
+  their tea page (or a tsar / unit admin in their form on the site; MCP `set_unavailable_days`, `save_person`
+  unavailable). Every such day then counts as an away day (`sched_away`, People column "Not available on"):
+  planning, "Can't make it" and the morning away check go round it, for talks and tea; a coffee week can still
+  include it. Exemptions are for a duty someone never does; a weekly day off is for a day they never can.
 - **Before a slot goes on the calendar, on the site:** change anyone, or remove a slot you don't need: it is not
   planned again. To keep a date free before it is planned, add a slot titled "Cancelled: <reason>"; a guest
   speaker goes in the slot's guest field (or add the guest's slot before the autopilot gets there).

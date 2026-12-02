@@ -211,6 +211,7 @@ function tea_state(ctx, censored){
   var out = {
     name: me.name, email: ctx.me_identity.email, duties: duties, people: people, incoming: incoming, to_sign: to_sign,
     away: censored ? [] : read_away(me), has_away_sheet: !!me.away_sheet,
+    unavailable: censored ? [] : me.unavailable || [],   // weekdays they never can (People.js WEEKDAY_PROP)
     organiser: organiser, badge: royal_badge(ctx), tea_tsar: tea_tsar_contact(ctx.constants),
     notion_url: site_url(ctx.settings),
     cluster_id: me.cluster_id || '',
@@ -421,6 +422,27 @@ function api_add_away(token, from, to, reason){
   var note = '';
   try { note = away_clash_note(ctx.me.id, f, t, ctx); } catch (err) { Logger.log('away clash note: ' + err); }
   return 'Added. The scheduler will not give you duties from ' + fmt_day(f) + ' to ' + fmt_day(t) + '.' + note;
+}
+
+// Weekdays they are never available (Mon … Fri: a clinic every Monday afternoon), from their tea page; [] clears
+// them. The scheduler then goes round those days as round away dates (sched_away), on every rota but coffee.
+function api_set_unavailable(token, days){
+  var ctx = page_context(token);
+  days = Array.isArray(days) ? days.map(String) : [];
+  var props = weekday_prop(days), keys = weekday_keys(days.join(','));
+  ensure_people_text_prop(WEEKDAY_PROP, ctx.constants);
+  notion_patch_page(hyphenate_id(ctx.me.id), props, ctx.constants);
+  log_row(ctx, 'page', '', null, 'not available on', ctx.me.name + ': ' + (keys.join(', ') || 'none'));
+  if (!keys.length) return 'Saved: no weekly days off.';
+  var note = '';
+  try { note = weekday_clash_note(ctx.me.id, keys, ctx); } catch (err) { Logger.log('weekday clash note: ' + err); }
+  return 'Saved. The scheduler will not give you duties on ' + weekday_list(keys) + '.' + note;
+}
+
+// "Mondays", "Mondays and Thursdays", "Mondays, Tuesdays and Fridays"
+function weekday_list(keys){
+  var names = keys.map(function(d){ return WEEKDAY_NAMES[d]; });
+  return names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0] || '';
 }
 
 function api_remove_away(token, row_number){

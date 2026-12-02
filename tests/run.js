@@ -2253,6 +2253,66 @@ t('newcomer exemptions: the field is added once, for the exemptions the rota rul
     assert.strictEqual(patched.length, 3);
   } finally { notion_get_database = saved[0]; notion_request = saved[1]; notion_query = saved[2]; notion_patch_page = saved[3]; start_of_today = saved[4]; }
 });
+ap_t('weekly days off: each such day is an away day (not in a coffee week); planning, the morning away check and the clash note go round them', () => {
+  var w = ap_world({auto: ['MLJC'], today: '2026-11-23', rows: [ap_row('s9', 'MLJC', '2027-01-04T13:30:00Z', ['an']), ap_row('t1', 'TNJC', '2027-01-05T13:30:00Z', ['an']),
+                                                                 ap_row('s8', 'MLJC', '2026-12-07T13:30:00Z', ['an'])]}), W = w.W, c = w.c;
+  c.people.an.unavailable = ['Mon'];
+  var a = sched_away(c.people.an, null, 'MLJC');
+  assert.ok(a.from.indexOf('2027-01-04') >= 0 && a.from.indexOf('2026-11-16') >= 0, 'Mondays from a week back');
+  assert.ok(a.from.indexOf('2027-01-05') < 0 && a.from.indexOf('2026-11-09') < 0 && a.from.length === a.until.length);
+  assert.deepStrictEqual(sched_away(c.people.an, null, 'Coffee Cleaning').from, [], 'a coffee week can be done around a day off');
+  var note = weekday_clash_note('an', ['Mon'], c);
+  assert.ok(note.indexOf('emails you both: presenting at MLJC on Mon 4 Jan 2027.') >= 0 && note.indexOf('TNJC') < 0, note);
+  assert.ok(note.indexOf('the next person in line: presenting at MLJC on Mon 7 Dec 2026.') >= 0, note);
+  var they = weekday_clash_note('an', ['Mon'], c, true);
+  assert.ok(they.indexOf('emails them both: presenting at MLJC on Mon 4 Jan 2027.') >= 0 && they.indexOf('Still theirs') >= 0 && they.indexOf(' you ') < 0, they);
+  auto_recheck('MLJC', c, '2026-11-23', load_auto_state('MLJC'));
+  assert.deepStrictEqual([W.on('2027-01-04').presenter_ids, W.on('2026-12-07').presenter_ids], [['bo'], ['an']], 'three weeks or more ahead: handed on; closer: theirs');
+  assert.ok(W.to('an@x')[0].text.indexOf('a weekday you are never available') >= 0, W.to('an@x')[0].text);
+  var w2 = ap_world({}), W2 = w2.W;
+  w2.c.people.an.unavailable = ['Mon'];
+  W2.run('2026-11-20');
+  var planned = W2.rows.filter(r => r.id.indexOf('new') === 0);
+  assert.ok(planned.length >= 4 && planned.every(r => r.presenter_ids.indexOf('an') < 0), JSON.stringify(planned.map(r => r.presenter_ids)));
+});
+t('tea page: weekly days off are saved and checked; the answer says what happens to slots on those days', () => {
+  var saved = [page_context, notion_patch_page, ensure_people_text_prop, log_row, weekday_clash_note];
+  var patched = [], ensured = [];
+  try {
+    page_context = () => ({me: {id: 'p1', name: 'Lena Weber'}, constants: {}, settings: {}});
+    notion_patch_page = (id, props) => patched.push(props[WEEKDAY_PROP].rich_text.map(x => x.text.content).join(''));
+    ensure_people_text_prop = (name) => ensured.push(name);
+    log_row = () => {};
+    weekday_clash_note = (id, days) => ' NOTE ' + days.join('+');
+    assert.strictEqual(api_set_unavailable('tok', ['Thu', 'Mon']), 'Saved. The scheduler will not give you duties on Mondays and Thursdays. NOTE Mon+Thu');
+    assert.strictEqual(api_set_unavailable('tok', []), 'Saved: no weekly days off.');
+    assert.deepStrictEqual(patched, ['Mon, Thu', '']);
+    assert.throws(() => api_set_unavailable('tok', ['Sat']), /Weekdays are/);
+    assert.deepStrictEqual(ensured, [WEEKDAY_PROP, WEEKDAY_PROP]);
+    assert.strictEqual(weekday_list(['Mon', 'Tue', 'Fri']), 'Mondays, Tuesdays and Fridays');
+  } finally { page_context = saved[0]; notion_patch_page = saved[1]; ensure_people_text_prop = saved[2]; log_row = saved[3]; weekday_clash_note = saved[4]; }
+});
+t('site: tsars set weekly days off; the answer says what happens to their slots on newly added days', () => {
+  site_stubs('someone@x');
+  var a = access_stubs([[LENA_ADMIN, 'Lena Weber', 'lena@ucl', 'Unit admin', 'p1', '', '', '']]);
+  var saved = [weekday_clash_note, make_context, ensure_people_text_prop];
+  var patched = [], noted = [];
+  try {
+    load_people = () => ({p1: {id: 'p1', name: 'Lena Weber', active: true}, b: {id: 'b', name: 'Nikolai Petrov', active: true, unavailable: ['Thu']}});
+    notion_patch_page = (id, props) => { patched.push(props); return {id: id, properties: {}}; };
+    site_person = (page) => ({id: normalise_id(page.id), name: 'Nikolai Petrov'});
+    make_context = () => ({});
+    ensure_people_text_prop = () => true;
+    weekday_clash_note = (id, days, ctx, they) => { noted.push([id, days, they]); return ' Tomorrow morning …'; };
+    var s = api_site_save_person('tok', {id: 'b', name: 'Nikolai Petrov', active: true, rotas: [], excluded: [], unavailable: ['Mon', 'Thu']});
+    assert.strictEqual(patched[0][WEEKDAY_PROP].rich_text[0].text.content, 'Mon, Thu');
+    assert.deepStrictEqual(noted, [['b', ['Mon'], true]], 'only the newly added day');
+    assert.strictEqual(s.weekday_note, 'Tomorrow morning …');
+    patched = [];
+    api_site_save_person('tok', {id: 'b', name: 'Nikolai Petrov', active: true, rotas: [], excluded: []});
+    assert.ok(!(WEEKDAY_PROP in patched[0]), 'left out: kept as it is');
+  } finally { weekday_clash_note = saved[0]; make_context = saved[1]; ensure_people_text_prop = saved[2]; a.restore(); site_restore(); }
+});
 results.join('\\n');
 `;
 // SECURITY: a web page can call every top-level function of its project, so the page project may only

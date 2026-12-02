@@ -312,20 +312,40 @@ function sched_past(rota, first, last, leave_out, ctx){
 // everyone who can be put on the rota, with their away dates, as sched_main takes them
 function sched_people(rota, ctx, warnings){
   return eligible_people(rota, ctx).map(function(p){
-    var away = sched_away(p, warnings);
+    var away = sched_away(p, warnings, rota);
     return {id: p.id, name: p.name, away_from: away.from, away_until: away.until,
             tea_excluded: p.tea_excluded, tt_excluded: p.tt_excluded, rt_excluded: p.rt_excluded};
   });
 }
 
-function sched_away(person, warnings){
+// Their away dates, as {from: [...], until: [...]}: the ranges in their away-dates sheet, and every day of the week
+// they are never available (People.js WEEKDAY_PROP), from a week ago to WEEKLY_AHEAD_DAYS ahead, as one-day ranges,
+// so that planning, "Can't make it" and the morning away check all go round them. Not for a coffee week (rota
+// 'Coffee Cleaning'): the machine can be cleaned at any time of those days.
+const WEEKLY_AHEAD_DAYS = 400;
+function sched_away(person, warnings, rota){
   var away = {from: [], until: []};
   try {
     read_away_all(person).forEach(function(a){ away.from.push(a.from); away.until.push(a.to); });
   } catch (e) {
     if (warnings) warnings.push(person.name + ': away dates could not be read (' + e.message + '), treated as always available');
   }
+  if (rota !== 'Coffee Cleaning'){
+    weekly_away_days(person.unavailable, fmt_iso_date(start_of_today())).forEach(function(d){ away.from.push(d); away.until.push(d); });
+  }
   return away;
+}
+
+// the days (yyyy-MM-dd) from a week before today to WEEKLY_AHEAD_DAYS after that fall on these weekdays (Mon … Fri)
+function weekly_away_days(days, today){
+  var want = (days || []).map(function(d){ return WEEKDAYS.indexOf(d) + 1; }).filter(function(n){ return n > 0; });   // iso_weekday: Mon 1
+  var out = [];
+  if (!want.length) return out;
+  for (var i = -7; i <= WEEKLY_AHEAD_DAYS; i++){
+    var d = sched_add_days(today, i);
+    if (want.indexOf(iso_weekday(d)) >= 0) out.push(d);
+  }
+  return out;
 }
 
 // The next person in line for one duty ('presenter' or 'tea') of one slot t (sched_talk form), by the rules of

@@ -55,7 +55,7 @@ function prune_passed(now){
 function lazy_sched_people(rota, ctx){
   return eligible_people(rota, ctx).map(function(p){
     var o = {id: p.id, name: p.name, tea_excluded: p.tea_excluded, tt_excluded: p.tt_excluded, rt_excluded: p.rt_excluded}, away = null;
-    var get = function(){ return away || (away = sched_away(p)); };
+    var get = function(){ return away || (away = sched_away(p, null, rota)); };
     Object.defineProperty(o, 'away_from', {get: function(){ return get().from; }});
     Object.defineProperty(o, 'away_until', {get: function(){ return get().until; }});
     return o;
@@ -105,7 +105,7 @@ function hand_on(row, role, from_id, ctx){
   var me = ctx.people[from_id];
   if (me && me.email){
     // away then? Next time away dates do it by themselves (Autopilot.js); not for those whose away dates already say so
-    var away = sched_away(me);
+    var away = sched_away(me, null, rota);
     var hint = sched_overlap(t.date, t.date_end || t.date, away.from, away.until) ? [] :
       ['Away that day? Next time, just add it to your away dates on [your tea page](' + tea_page_link_for(from_id, ctx) + '): until three weeks before a slot, the bot then hands it on by itself.'];
     send_mail(me.email, with_emoji(row, role, 'Handed on: ' + duty_name(row, role)), [

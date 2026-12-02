@@ -1061,9 +1061,11 @@ const PEOPLE_TABS = [
 ];
 const EXCLUDED = { research: 'no research talks', tea_talk: 'no tea talks', tea: 'no tea' };
 // "Included only for JCs / coffee" already says it; everyone else gets one chip per exemption.
+const WEEKDAY_NAMES = { Mon: 'Mondays', Tue: 'Tuesdays', Wed: 'Wednesdays', Thu: 'Thursdays', Fri: 'Fridays' };
 function exemptChips(p) {
+  const days = (p.unavailable || []).length ? `<span class="chip">not on ${p.unavailable.map((d) => WEEKDAY_NAMES[d]).join(', ')}</span>` : '';
   if (p.excluded.length === 3) return /^Included only/.test(p.position || '') ? '' : '<span class="chip">no unit-wide duties</span>';
-  return p.excluded.map((x) => `<span class="chip">${EXCLUDED[x]}</span>`).join('');
+  return p.excluded.map((x) => `<span class="chip">${EXCLUDED[x]}</span>`).join('') + days;
 }
 
 function personCard(p) {
@@ -1215,6 +1217,7 @@ async function renderPerson(id) {
     p.joined && `<div><dt>Joined</dt><dd>${esc(fmt({ month: 'long', year: 'numeric' }).format(new Date(p.joined + 'T12:00:00Z')))}</dd></div>`,
     `<div><dt>Rotas</dt><dd>${p.rotas.length ? p.rotas.map((r) => `<span class="badge t-${r.toLowerCase()}">${ROTA_EMOJI[r] ? `<span class="emoji" aria-hidden="true">${ROTA_EMOJI[r]}</span>` : ''}${r}</span>`).join('') : '<span class="muted">Unit-wide talks and tea only</span>'}</dd></div>`,
     p.excluded.length && `<div><dt>Exempt from</dt><dd>${p.excluded.map((x) => `<span class="chip">${EXCLUDED[x].replace(/^no /, '')}</span>`).join('')}</dd></div>`,
+    (p.unavailable || []).length && `<div><dt>Never available on</dt><dd>${p.unavailable.map((d) => `<span class="chip">${WEEKDAY_NAMES[d]}</span>`).join('')}</dd></div>`,
     !p.active && '<div><dt>Status</dt><dd>No longer on the rotas</dd></div>',
   ].filter(Boolean).join('');
   const s = session();

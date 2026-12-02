@@ -55,6 +55,7 @@ function api_answer_cancellation(code, approve){ return TeaBot.api_answer_cancel
 function api_cant_make_it(token, row_id, duty){ return TeaBot.api_cant_make_it(token, row_id, duty); }
 function api_add_away(token, from, to, reason){ return TeaBot.api_add_away(token, from, to, reason); }
 function api_remove_away(token, row_number){ return TeaBot.api_remove_away(token, row_number); }
+function api_set_unavailable(token, days){ return TeaBot.api_set_unavailable(token, days); }
 function api_change_email(token, new_email){ return TeaBot.api_change_email(token, new_email); }
 function api_confirm_email(code){ return TeaBot.api_confirm_email(code); }
 function api_link_people(key){ return TeaBot.api_link_people(key); }

@@ -565,6 +565,7 @@
 
     app.appendChild(el('h2', {text: 'Away dates'}));
     app.appendChild(awayCard(s));
+    app.appendChild(weekdayCard(s));
 
 
     if (s.to_sign && s.to_sign.length){
@@ -843,6 +844,32 @@
     panel.appendChild(el('label', {text: 'Description (for journal clubs, include the paper link)'}));
     panel.appendChild(desc);
     panel.appendChild(el('div', {class: 'row', style: 'margin-top:8px'}, [btn, el('button', {text: 'Close', onclick: function(){ panel.classList.add('hidden'); }})]));
+  }
+
+  // Weekdays they are never available (a clinic every Monday afternoon): every such day counts as an away day
+  function weekdayCard(s){
+    var msg = el('div', {class: 'msg'});
+    var card = el('div', {class: 'card'});
+    if (s.away_hidden){
+      card.appendChild(el('p', {class: 'muted', text: 'Hidden in the debug view: their weekly days off are private.'}));
+      return card;
+    }
+    var DAYS = [['Mon', 'Monday'], ['Tue', 'Tuesday'], ['Wed', 'Wednesday'], ['Thu', 'Thursday'], ['Fri', 'Friday']];
+    var boxes = DAYS.map(function(d){
+      var box = el('input', {type: 'checkbox', value: d[0]});
+      box.checked = (s.unavailable || []).indexOf(d[0]) >= 0;
+      return {box: box, label: el('label', {style: 'display:inline-flex;gap:6px;align-items:center;margin-right:14px;font-weight:normal'}, [box, d[1]])};
+    });
+    var save = el('button', {text: 'Save'});
+    save.addEventListener('click', function(){
+      var days = boxes.filter(function(b){ return b.box.checked; }).map(function(b){ return b.box.value; });
+      call('api_set_unavailable', [TOKEN, days], function(res){ ok(msg, res); setTimeout(load, 800); }, msg, save);
+    });
+    card.appendChild(el('p', {style: 'margin:0 0 6px', text: 'Never available on'}));
+    card.appendChild(el('div', {class: 'row', style: 'flex-wrap:wrap;margin-bottom:8px'}, boxes.map(function(b){ return b.label; }).concat([save])));
+    card.appendChild(el('p', {class: 'muted', style: 'margin:8px 0 0;font-size:13px', text: 'For something every week, such as a clinic on Monday afternoons: the bot then never gives you a talk or tea duty on that day, as if you were away (a week of coffee cleaning still can include it). A whole duty you never do is an exemption: ask the tea tsar.'}));
+    card.appendChild(msg);
+    return card;
   }
 
   function awayCard(s){

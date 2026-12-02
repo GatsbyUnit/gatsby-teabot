@@ -827,6 +827,7 @@
 
   const ROTAS = ['TNJC', 'CSNJC', 'MLJC', 'Coffee'];
   const EXEMPT = [['research', 'Research talks'], ['tea_talk', 'Tea talks'], ['tea', 'Tea']];
+  const WEEKDAYS = [['Mon', 'Mon'], ['Tue', 'Tue'], ['Wed', 'Wed'], ['Thu', 'Thu'], ['Fri', 'Fri']];
   const all = me.people.includes('all');
 
   const mayTick = ROTAS.filter((r) => all || me.people.includes(r));
@@ -889,6 +890,8 @@
       ${all ? `<div class="row"><span class="muted">Exempt from</span>${EXEMPT.map(([k, l]) => `<label class="check"><input type="checkbox" name="excluded" value="${k}"${(isNew || (p.excluded || []).includes(k)) ? ' checked' : ''}> ${l}</label>`).join('')}</div>
         ${isNew ? '<p class="field-hint">Newcomers start exempt: the bot puts them on research talks, tea talks and tea when the rota rules say (by position, counted from Joined).</p>'
     : `<p class="field-hint">${(p.newcomer || []).length ? `Until the rota rules put them on: ${(p.newcomer).map((k) => EXEMPT.find((x) => x[0] === k)[1].toLowerCase()).join(', ')}. ` : ''}An exemption you tick stays until someone unticks it, and the bot hands the slots they hold for it to the next person in line.</p>`}
+        <div class="row"><span class="muted">Never available on</span>${WEEKDAYS.map(([k, l]) => `<label class="check"><input type="checkbox" name="unavailable" value="${k}"${(p.unavailable || []).includes(k) ? ' checked' : ''}> ${l}</label>`).join('')}</div>
+        <p class="field-hint">Every week, like away dates (a clinic on Monday afternoons, say): no talks or tea on those days. They can set this on their tea page too.</p>
         <label class="check"><input type="checkbox" name="active"${p.active || !p.id ? ' checked' : ''}> On the rotas${isNew ? '' : ' (untick when they leave the unit)'}</label>` : ''}
       <div class="actions"><button type="submit" class="edit-button primary">Save</button>
         <button type="button" class="edit-button" data-form-cancel>Cancel</button><span class="error" role="alert"></span></div>
@@ -921,7 +924,7 @@
       const f = form.elements;
       const checked = (name) => [...form.querySelectorAll(`[name="${name}"]:checked`)].map((x) => x.value);
       const person = { ...p, rotas: [...(p.rotas || []).filter((r) => !(all || me.people.includes(r))), ...checked('rota')] };
-      if (all) Object.assign(person, { name: f.name.value.trim(), position: f.position.value, joined: f.joined.value || null, excluded: checked('excluded'), active: f.active.checked, email: f.email.value.trim(), cluster_id: f.cluster_id.value.trim() });
+      if (all) Object.assign(person, { name: f.name.value.trim(), position: f.position.value, joined: f.joined.value || null, excluded: checked('excluded'), unavailable: checked('unavailable'), active: f.active.checked, email: f.email.value.trim(), cluster_id: f.cluster_id.value.trim() });
       const leaving = all && p.id && p.active && !person.active;
       const err = $('.error', form);
       const button = $('[type=submit]', form);
@@ -934,7 +937,7 @@
           const saved = await R.api('api_site_save_person', token(), person);
           await putItem('people', saved);
           if (leaving) leaverNotice(saved);
-          else if (saved.handed_on?.length || saved.still_holds?.length) exemptNotice(saved);
+          else if (saved.handed_on?.length || saved.still_holds?.length || saved.weekday_note) exemptNotice(saved);
         } else {
           R.route();
         }
@@ -984,12 +987,15 @@
     box.querySelector('[data-notice-close]').addEventListener('click', () => box.remove());
   }
 
-  // someone newly exempt from a duty: what the bot handed on, and what is still theirs (hand_on_exempted)
+  // someone newly exempt from a duty: what the bot handed on, and what is still theirs (hand_on_exempted); new
+  // weekly days off: what happens to their slots on those days
   function exemptNotice(p) {
     const box = document.createElement('div');
     box.className = 'notice-box';
     box.setAttribute('role', 'status');
-    box.innerHTML = `${p.handed_on.length ? `<p>The bot handed <strong>${esc(p.name)}</strong>'s slots for that duty to the next person in line and emailed them both:</p>
+    p = { handed_on: [], still_holds: [], ...p };
+    box.innerHTML = `${p.weekday_note ? `<p><strong>${esc(p.name)}</strong>'s slots on their days off: ${esc(p.weekday_note)}</p>` : ''}
+      ${p.handed_on.length ? `<p>The bot handed <strong>${esc(p.name)}</strong>'s slots for that duty to the next person in line and emailed them both:</p>
         <ul>${p.handed_on.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
       ${p.still_holds.length ? `<p>These are still theirs. Give each to someone else (open it and change the person):</p>
         <ul>${p.still_holds.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}

@@ -199,7 +199,7 @@ const TOOLS = [
       const who = a.person ? personId(b, a.person) : null, q = String(a.query || '').toLowerCase();
       return b.data.schedule.filter((s) => s.start.slice(0, 10) >= from && s.start.slice(0, 10) <= to && (!a.type || s.type.toLowerCase() === a.type.toLowerCase())
         && (!who || s.presenter.includes(who) || s.tea.includes(who)) && (!q || [s.title, s.description, s.guest].join(' ').toLowerCase().includes(q))).map((s) => slotOut(b, s)); } },
-  { name: 'people', description: 'Everyone: people on the rotas: position, which rotas they are on (TNJC, CSNJC, MLJC, Coffee), what they are exempt from (newcomer: the exemptions the rota rules still take off; the others stay), when they joined. Active only unless include_inactive.',
+  { name: 'people', description: 'Everyone: people on the rotas: position, which rotas they are on (TNJC, CSNJC, MLJC, Coffee), what they are exempt from (newcomer: the exemptions the rota rules still take off; the others stay), weekdays they are never available (unavailable), when they joined. Active only unless include_inactive.',
     inputSchema: obj({ include_inactive: bool, rota: { ...str, description: 'TNJC, CSNJC, MLJC or Coffee' }, query: { ...str, description: 'part of a name' } }),
     run: async (a) => { const b = await data(); const q = String(a.query || '').toLowerCase();
       return b.data.people.filter((p) => (a.include_inactive || p.active) && (!a.rota || p.rotas.includes(a.rota)) && (!q || p.name.toLowerCase().includes(q))); } },
@@ -239,11 +239,12 @@ const TOOLS = [
   { name: 'save_person', description: 'Tsars and unit admins: add a person (tea tsar or unit admin, no id) or change one (id or name: only the fields given change). Organisers can only tick or untick their own rota; the tea tsar and unit admins everything, including the registered email. Newcomers: give position and joined, and leave them exempt from all three duties: the bot adds them when the rota rules say. An exemption added to someone already on the rotas stays, and the bot hands the slots they hold for it to the next person in line (both emailed); the answer lists them (handed_on) and those still theirs (still_holds). active=false takes someone off the rotas (leavers); the answer then lists the slots they still hold.',
     inputSchema: obj({ id: { ...str, description: 'id or name' }, name: str, position: str, active: bool, rotas: { ...strs, description: 'all rotas they are on: TNJC, CSNJC, MLJC, Coffee' },
       excluded: { ...strs, description: 'exempt from: research, tea_talk, tea' }, joined: { ...str, description: 'YYYY-MM-DD' }, email: { ...str, description: 'new registered address (tea tsar, unit admins)' },
-      cluster_id: { ...str, description: 'SWC cluster username, for the cluster\'s awaydate tool (tea tsar, unit admins)' } }),
+      cluster_id: { ...str, description: 'SWC cluster username, for the cluster\'s awaydate tool (tea tsar, unit admins)' },
+      unavailable: { ...strs, description: 'weekdays they are never available, every week (Mon, Tue, Wed, Thu, Fri; [] clears): like away dates on those days, for talks and tea (not coffee weeks); the answer\'s weekday_note says what happens to their slots then (tea tsar, unit admins)' } }),
     run: async (a) => { const b = await data(true); let p = { rotas: [], excluded: [], active: true };
       if (a.id) { const id = personId(b, a.id); p = { ...b.data.people.find((x) => x.id === id) }; }
       const was = p.active;
-      for (const k of ['name', 'position', 'active', 'rotas', 'excluded', 'joined', 'email', 'cluster_id']) if (a[k] !== undefined) p[k] = a[k];
+      for (const k of ['name', 'position', 'active', 'rotas', 'excluded', 'joined', 'email', 'cluster_id', 'unavailable']) if (a[k] !== undefined) p[k] = a[k];
       const saved = await api('api_site_save_person', TOKEN, p); changed();
       if (p.id && was && p.active === false) {
         const today = londonDay();
@@ -303,6 +304,8 @@ const TOOLS = [
   { name: 'add_away', description: 'Everyone: add dates you are away (you will not be scheduled then).',
     inputSchema: obj({ from: { ...str, description: 'YYYY-MM-DD' }, to: { ...str, description: 'YYYY-MM-DD' }, reason: str }, ['from', 'to']),
     run: async (a) => api('api_add_away', TOKEN, a.from, a.to, a.reason || '') },
+  { name: 'set_unavailable_days', description: 'Everyone: weekdays you are never available, every week (e.g. a clinic on Monday afternoons): Mon, Tue, Wed, Thu, Fri; [] clears. The bot then treats those days like away dates (no talks or tea then; coffee weeks aside). Replaces what was set.',
+    inputSchema: obj({ days: strs }, ['days']), run: async (a) => api('api_set_unavailable', TOKEN, a.days) },
   { name: 'remove_away', description: 'Everyone: remove away dates (row number from my_tea_page, "away").',
     inputSchema: obj({ row: { type: 'number' } }, ['row']), run: async (a) => api('api_remove_away', TOKEN, a.row) },
   { name: 'set_photo', description: 'Everyone: change your photo on the site from a picture file on this computer (cut to a small square for the site; kept at up to 1600px in the bot\'s Drive), or remove it (no file). Tsars can do it for anyone (person).',

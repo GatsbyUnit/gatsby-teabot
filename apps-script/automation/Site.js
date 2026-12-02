@@ -728,6 +728,7 @@ function site_person(page){
       .filter(function(x){ return box(x[1]); }).map(function(x){ return x[0]; }),
     joined: join ? join.start : null,
     newcomer: newcomer_keys(plain_text(p[NEWCOMER_PROP])),   // exemptions the rota rules still take off (People.js)
+    unavailable: weekday_keys(plain_text(p[WEEKDAY_PROP])),   // weekdays they are never available (People.js)
     cluster_id: plain_text(p['Cluster ID']).trim()   // their SWC username, for the cluster's awaydate tool (Cluster.js)
   };
 }
@@ -902,6 +903,8 @@ function site_notion_date(start, end){
 // the rotas (active false) also drops their open swap requests; the site then lists the slots they still hold.
 // Exemptions: a newcomer's are newcomer exemptions, which the rota rules take off; one ticked later stays, and the
 // slots they hold for that duty are handed on (hand_on_exempted): the answer's handed_on and still_holds say how.
+// unavailable: weekdays they are never available (Mon … Fri), like away dates every week; weekday_note says what
+// happens to their slots on newly added days (the morning away check hands most on).
 function api_site_save_person(token, person){
   var ed = site_editor(token);
   var constants = ed.constants, may = ed.rights.people, all = may.indexOf('all') >= 0;
@@ -931,6 +934,13 @@ function api_site_save_person(token, person){
     EXEMPT_KEYS.forEach(function(k){ props[EXEMPT_PROPS[k]] = {checkbox: excluded.indexOf(k) >= 0}; });
     var newly = before ? excluded.filter(function(k){ return !before[EXEMPT_FLAGS[k]]; }) : [];
     Object.assign(props, newcomer_prop(before ? (before.newcomer || []).filter(function(k){ return excluded.indexOf(k) >= 0; }) : excluded));
+    var days_off = [];
+    if ('unavailable' in person){
+      Object.assign(props, weekday_prop((person.unavailable || []).map(String)));
+      var days = weekday_keys((person.unavailable || []).join(','));
+      days_off = days.filter(function(d){ return !before || (before.unavailable || []).indexOf(d) < 0; });
+      if (days.join() !== ((before && before.unavailable) || []).join()) ensure_people_text_prop(WEEKDAY_PROP, constants);
+    }
     props['Join Date'] = {date: person.joined && /^\d{4}-\d{2}-\d{2}$/.test(person.joined) ? {start: person.joined} : null};
     if ('cluster_id' in person){
       var cid = String(person.cluster_id || '').trim().toLowerCase();
@@ -968,11 +978,20 @@ function api_site_save_person(token, person){
     try { handed = hand_on_exempted(saved.id, newly, make_context(constants, get_settings())); }
     catch (err) { handed = {handed: [], held: ['their slots could not be handed on (' + (err && err.message || err) + '): please check them']}; }
   }
+  var weekday_note = '';
+  if (all && days_off && days_off.length && person.active){
+    what += ', not available on ' + days_off.join(', ');
+    if (before){
+      try { weekday_note = weekday_clash_note(saved.id, days_off, make_context(constants, get_settings()), true).trim(); }
+      catch (err) { weekday_note = 'Their slots on those days could not be checked (' + (err && err.message || err) + ').'; }
+    }
+  }
   site_forget('data');
   log_site_edit(ed, what);
   list_todo(list_moves(before, after), constants, site_name(ed) + ' changed ' + after.name + ' on the Gatsby Rotas site.');
   saved.email_hint = email ? mask_email(email) : before && before.email ? mask_email(before.email) : '';
   if (handed){ saved.handed_on = handed.handed; saved.still_holds = handed.held; }
+  if (weekday_note) saved.weekday_note = weekday_note;
   return saved;
 }
 

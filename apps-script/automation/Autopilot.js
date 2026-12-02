@@ -135,7 +135,7 @@ function auto_recheck(rota, ctx, today, st){
   rows = rows.filter(function(r){ return !is_cancelled_title(r.title); });
   // only the away dates of the people on duty are read, unless someone clashes
   var away = {};
-  var away_of = function(id){ return away[id] || (away[id] = ctx.people[id] ? sched_away(ctx.people[id]) : {from: [], until: []}); };
+  var away_of = function(id){ return away[id] || (away[id] = ctx.people[id] ? sched_away(ctx.people[id], null, rota) : {from: [], until: []}); };
   var clashes = [];
   rows.forEach(function(r){
     var t = sched_talk(r);
@@ -318,7 +318,7 @@ function released_mail(row, role, from, to, ctx){
   if (!p || !p.email) return;
   var organiser = auto_organiser(rota_of_type(row.type), ctx).split(',')[0].trim();
   send_mail(p.email, with_emoji(row, role, 'Handed on: ' + duty_name(row, role)), [
-    'Your away dates cover this, so the bot has handed it to **' + mail_name(to, ctx.people) + '**:',
+    ((p.unavailable || []).length ? 'You are away then (your away dates, or a weekday you are never available)' : 'Your away dates cover this') + ', so the bot has handed it to **' + mail_name(to, ctx.people) + '**:',
     {table: [['Slot', fmt_day(row.start) + (row.type === 'Coffee Cleaning' ? '' : ', ' + fmt_time(row.start)) + ', ' + row.type], ['Now', mail_name(to, ctx.people)]]},
     'You keep your place in the queue, so you will be scheduled again soon. If the away dates were a mistake, ask ' + mail_name(to, ctx.people) + ' to swap back on your tea page.',
     {link: 'Open my tea page', url: tea_page_link_for(from, ctx)}
@@ -400,15 +400,31 @@ function duty_name(row, role){
 // What adding these away dates (Dates) does to the person's own slots, for the tea page's answer: slots on a rota
 // on autopilot that the next morning's check still covers are handed on, others need a swap.
 function away_clash_note(person_id, from, to, ctx){
+  return clash_note(person_id, add_days(from, -6), to, function(t){ return sched_overlap(t.date, t.date_end || t.date, [fmt_iso_date(from)], [fmt_iso_date(to)]); }, ctx);
+}
+
+// The same for weekdays they are never available (Mon … Fri; People.js WEEKDAY_PROP): their slots on those days
+// from today on, coffee weeks aside (sched_away leaves those out too).
+function weekday_clash_note(person_id, days, ctx, they){
+  var want = days.map(function(d){ return WEEKDAYS.indexOf(d) + 1; });
+  if (!want.length) return '';
+  return clash_note(person_id, start_of_today(), add_days(start_of_today(), WEEKLY_AHEAD_DAYS), function(t, r){
+    return r.type !== 'Coffee Cleaning' && want.indexOf(iso_weekday(t.date)) >= 0;
+  }, ctx, they);
+}
+
+// their slots from..to that clash(sched_talk form, row) says they can't do, by what happens to them; they: told to a
+// tsar who changed someone on the site, not to the person
+function clash_note(person_id, from, to, clash, ctx, they){
   var auto = ctx.settings.auto_rotas || [];
   var handover_from = add_days(start_of_today(), AUTO_HANDOVER_DAYS + 1);
   var hand = [], button = [], swap = [], own = [];
   ALL_TYPES.forEach(function(type){
-    load_rows(type, add_days(from, -6), to, ctx).forEach(function(r){
+    load_rows(type, from, to, ctx).forEach(function(r){
       if (is_cancelled_title(r.title)) return;
       var t = sched_talk(r);
       var duty = on_duty(r).filter(function(d){ return d.id === person_id; })[0];
-      if (!duty || !sched_overlap(t.date, t.date_end || t.date, [fmt_iso_date(from)], [fmt_iso_date(to)])) return;
+      if (!duty || !clash(t, r)) return;
       var name = duty_name(r, duty.role);
       if (is_own_talk(r, duty.role)) own.push(name);
       else if (auto.indexOf(rota_of_type(r.type)) >= 0 && r.start >= handover_from) hand.push(name);
@@ -417,6 +433,12 @@ function away_clash_note(person_id, from, to, ctx){
     });
   });
   var out = '';
+  if (they){
+    if (hand.length) out += ' Tomorrow morning the bot hands these to the next free person and emails them both: ' + hand.join('; ') + '.';
+    if (button.length || swap.length) out += ' Still theirs (give each to someone else on the site, or they press "Can\'t make it" on their tea page where it still works): ' + button.concat(swap).join('; ') + '.';
+    if (own.length) out += ' Their upgrade talk stays theirs: ' + own.join('; ') + '.';
+    return out;
+  }
   if (hand.length) out += ' Tomorrow morning the bot hands this to the next free person and emails you both: ' + hand.join('; ') + '.';
   if (button.length) out += ' You are still down for this; press "Can\'t make it" on it and the bot hands it to the next person in line: ' + button.join('; ') + '.';
   if (swap.length) out += ' You are still down for this, so please ask someone to swap: ' + swap.join('; ') + '.';
