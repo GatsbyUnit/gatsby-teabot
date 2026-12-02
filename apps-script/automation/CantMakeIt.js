@@ -120,6 +120,70 @@ function hand_on(row, role, from_id, ctx){
   return 'Done: ' + to_name + ' is next in line and takes it over; you both got an email. You keep your turn.';
 }
 
+// ---- someone newly exempt from a duty ----
+
+// A tsar ticked an exemption (keys of EXEMPT_KEYS: research talks, tea talks, tea): the slots the person holds for
+// that duty go to the next person in line, as "Can't make it" would hand them on (fairness, away dates, never back
+// to them), as far ahead as it would (HANDON_DAYS). Both are emailed. Upgrade talks, slots closer than that, rotas
+// the bot does not look after and slots nobody is free for stay theirs and are listed for the tsar.
+// Returns {handed: [text], held: [text]}.
+function hand_on_exempted(person_id, keys, ctx){
+  var today = fmt_iso_date(start_of_today());
+  var out = {handed: [], held: []};
+  var due = [];
+  AUTO_TALK_TYPES.forEach(function(type){
+    load_rows(type, start_of_today(), null, ctx).forEach(function(r){
+      if (is_cancelled_title(r.title) || r.start.getTime() <= Date.now()) return;
+      on_duty(r).forEach(function(d){
+        if (d.id === person_id && keys.indexOf(exempt_key(r, d.role)) >= 0) due.push({row: r, role: d.role});
+      });
+    });
+  });
+  due.sort(function(a, b){ return a.row.start - b.row.start; });
+  var name = names_of([person_id], ctx.people)[0];
+  due.forEach(function(x){
+    var row = x.row, role = x.role, what = fmt_day(row.start) + ', ' + (role === 'tea' ? 'tea' : row.type);
+    var why = is_own_talk(row, role) ? 'an upgrade talk' : !is_live(ctx, row.type) ? 'the bot does not look after ' + row.type + ' yet'
+      : !can_hand_on(row, role, today) ? 'too close to hand on' : '';
+    var to = null;
+    if (!why){
+      var rota = rota_of_type(row.type);
+      var past = sched_past(rota, row.start, row.start, [row.id], ctx);
+      to = sched_pick(sched_talk(row), role, past, lazy_sched_people(rota, ctx), row.presenter_ids.concat(row.tea_ids).concat(passed_ids(row.id, role)));
+      if (!to) why = 'nobody else is free then';
+    }
+    if (why){ out.held.push(what + ' (' + why + ')'); return; }
+    replace_on_duty(row, role, person_id, to, ctx);
+    add_passed(row, role, person_id);
+    var st = load_auto_state(rota), planned = st.planned[row.id];
+    if (planned){ planned.sent = (planned.sent || []).concat([to]); save_auto_state(rota, st, today); }   // not told twice when it goes on the calendar
+    log_row(ctx, 'site', row.type, row.start, 'handed on (exempt)', (role === 'tea' ? 'tea: ' : '') + name + ' -> ' + names_of([to], ctx.people)[0]);
+    duty_mail(row, role, to, ctx, today, {from: person_id, reason: '', live: planned && is_tentative(row) ? sched_add_days(planned.at, AUTO_REVIEW_DAYS) : ''});
+    exempt_released_mail(row, role, person_id, to, ctx);
+    out.handed.push(what + ': now ' + names_of([to], ctx.people)[0]);
+  });
+  return out;
+}
+
+// which exemption covers this duty: 'research', 'tea_talk' or 'tea' ('' for none)
+function exempt_key(row, role){
+  if (role === 'tea') return row.type === 'Coffee Cleaning' ? '' : 'tea';
+  return row.type === 'Research Talk' ? 'research' : row.type === 'Tea Talk' ? 'tea_talk' : '';
+}
+
+function exempt_released_mail(row, role, from, to, ctx){
+  var p = ctx.people[from];
+  if (!p || !p.email) return;
+  var duty = {research: 'research talks', tea_talk: 'tea talks', tea: 'tea duty'}[exempt_key(row, role)];
+  var to_name = mail_name(to, ctx.people);
+  var organiser = auto_organiser(rota_of_type(row.type), ctx).split(',')[0].trim();
+  send_mail(p.email, with_emoji(row, role, 'Handed on: ' + duty_name(row, role)), [
+    'You are now exempt from ' + duty + ', so the bot has handed this to **' + to_name + '**:',
+    {table: [['Slot', fmt_day(row.start) + ', ' + fmt_time(row.start) + ', ' + row.type], ['Now', to_name]]},
+    'You will not be scheduled for ' + duty + ' any more. If this is a mistake, reply to this email.'
+  ], ctx.constants, organiser ? {reply_to: organiser} : {});
+}
+
 // ---- cancelling one's own duty (a last resort) ----
 
 // Can this duty be cancelled from the tea page? A talk: its single presenter. Tea or coffee duty: anyone on it.

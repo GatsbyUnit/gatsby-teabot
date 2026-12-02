@@ -2168,6 +2168,91 @@ t('cluster slides: what the mirror may add from the cluster', () => {
     assert.deepStrictEqual(begun, [['Tea', '2026-11-12_Ada.pdf', 's6', false], ['Research', '2024_12_19_Samo.pdf', '', false]]);
   } finally { slides_index = saved.idx; slides_removed = saved.rm; notion_query = saved.nq; slides_begin = saved.begin; get_global_constants = saved.gc; }
 });
+ap_t('exempt from a duty: the slots they hold for it go to the next in line (both emailed once); upgrade talks, close slots, other duties and cancelled talks stay', () => {
+  var real_now = Date.now; Date.now = () => Date.parse('2026-12-02T12:00:00Z');
+  try {
+    var w = ap_world({auto: ['talks'], today: '2026-12-02', rows: [
+      ap_row('r1', 'Research Talk', '2027-01-11T15:00:00Z', ['an'], ['bo'], {title: '[Tentative]'}),
+      ap_row('r2', 'Research Talk', '2026-12-07T15:00:00Z', ['an'], ['cy']),
+      ap_row('r3', 'Research Talk', '2027-02-01T15:00:00Z', ['an'], [], {title: 'Upgrade talk'}),
+      ap_row('r4', 'Research Talk', '2027-02-08T15:00:00Z', ['cy'], ['an']),
+      ap_row('r5', 'Research Talk', '2027-02-15T15:00:00Z', ['an'], ['di'], {title: 'Cancelled: retreat'})
+    ]}), W = w.W, c = w.c;
+    var get = id => W.rows.filter(r => r.id === id)[0];
+    PropertiesService.getScriptProperties().setProperty('auto:talks', JSON.stringify({since: '2026-11-20', planned: {r1: {k: 'Research Talk|2027-01-11', at: '2026-11-30', sent: ['an', 'bo']}}, seen: [], stuck: []}));
+    c.people.an.rt_excluded = true;
+    var res = hand_on_exempted('an', ['research'], c);
+    var to = get('r1').presenter_ids[0];
+    assert.ok(to === 'cy' || to === 'di', to);
+    assert.deepStrictEqual(res.handed, ['Mon 11 Jan 2027, Research Talk: now ' + c.people[to].name]);
+    assert.deepStrictEqual(res.held, ['Mon 7 Dec 2026, Research Talk (too close to hand on)', 'Mon 1 Feb 2027, Research Talk (an upgrade talk)']);
+    assert.deepStrictEqual([get('r2').presenter_ids, get('r3').presenter_ids, get('r4').tea_ids, get('r5').presenter_ids], [['an'], ['an'], ['an'], ['an']]);
+    var mine = W.to('an@x'), theirs = W.to(to + '@x');
+    assert.deepStrictEqual([mine.length, theirs.length, W.mails.length], [1, 1, 2]);
+    assert.strictEqual(mine[0].subject, '🧪 Handed on: the research talk on Mon 11 Jan 2027');
+    assert.ok(mine[0].text.indexOf('You are now exempt from research talks, so the bot has handed this to') >= 0 && mine[0].text.indexOf('keep your turn') < 0, mine[0].text);
+    assert.strictEqual(theirs[0].subject, '🧪 Your research talk on Mon 11 Jan 2027');
+    assert.ok(theirs[0].text.indexOf('You take over from An.') >= 0 && theirs[0].text.indexOf('It goes on the calendar on Thu 3 Dec 2026.') >= 0, theirs[0].text);
+    assert.deepStrictEqual(load_auto_state('talks').planned.r1.sent, ['an', 'bo', to], 'not told again when it goes on the calendar');
+    assert.deepStrictEqual(passed_ids('r1', 'presenter'), ['an'], 'never handed back to them');
+    W.mails = [];
+    assert.deepStrictEqual(hand_on_exempted('an', ['tea'], c).handed.length, 1, 'tea is its own exemption');
+    assert.notDeepStrictEqual(get('r4').tea_ids, ['an']);
+  } finally { Date.now = real_now; __props = {}; }
+});
+t('site: a newcomer starts with newcomer exemptions; one ticked later stays (not a newcomer one) and hands their slots on', () => {
+  site_stubs('someone@x');
+  var a = access_stubs([[LENA_ADMIN, 'Lena Weber', 'lena@ucl', 'Unit admin', 'p1', '', '', '']]);
+  var saved = [hand_on_exempted, make_context, identity_rows];
+  var created = null, patched = [], handed = [];
+  var text = props => props[NEWCOMER_PROP].rich_text.map(x => x.text.content).join('');
+  try {
+    load_people = () => ({p1: {id: 'p1', name: 'Lena Weber', active: true},
+                          b: {id: 'b', name: 'Nikolai Petrov', active: true, rt_excluded: false, tt_excluded: true, tea_excluded: true, newcomer: ['tea_talk', 'tea']}});
+    identity_rows = () => ({sheet: fake_sheet([['A', 'B', 'C', 'D']]), rows: []});
+    notion_request = (m, path, body) => { created = body.properties; return {id: 'n1', properties: {}}; };
+    notion_patch_page = (id, props) => { patched.push(props); return {id: id, properties: {}}; };
+    site_person = (page) => ({id: normalise_id(page.id), name: 'X'});
+    make_context = () => ({});
+    hand_on_exempted = (id, keys) => { handed.push([id, keys]); return {handed: ['Mon 11 Jan 2027, Research Talk: now Cy X'], held: []}; };
+    api_site_save_person('tok', {name: 'Sam Eck', position: 'Postdoc', joined: '2026-06-01', active: true, rotas: [], excluded: ['research', 'tea_talk', 'tea']});
+    assert.strictEqual(text(created), 'research, tea_talk, tea');
+    assert.deepStrictEqual(handed, []);
+    var s = api_site_save_person('tok', {id: 'b', name: 'Nikolai Petrov', active: true, rotas: [], excluded: ['research', 'tea']});
+    assert.strictEqual(text(patched[0]), 'tea', 'tea talks unticked; research ticked on purpose: only tea is still for the rota rules');
+    assert.deepStrictEqual([patched[0]['Excluded from research talk'].checkbox, patched[0]['Excluded from tea talk'].checkbox], [true, false]);
+    assert.deepStrictEqual(handed, [['b', ['research']]]);
+    assert.deepStrictEqual([s.handed_on, s.still_holds], [['Mon 11 Jan 2027, Research Talk: now Cy X'], []]);
+    api_site_save_person('tok', {id: 'b', name: 'Nikolai Petrov', active: false, rotas: [], excluded: ['research', 'tea']});
+    assert.strictEqual(handed.length, 1, 'a leaver: nothing handed on here (the site lists their slots)');
+  } finally { hand_on_exempted = saved[0]; make_context = saved[1]; identity_rows = saved[2]; a.restore(); site_restore(); }
+});
+t('newcomer exemptions: the field is added once, for the exemptions the rota rules are still to take off', () => {
+  var saved = [notion_get_database, notion_request, notion_query, notion_patch_page, start_of_today];
+  var patched = [], altered = null, schema = {Name: {}};
+  try {
+    start_of_today = () => parse_iso_date('2026-12-02');
+    notion_get_database = () => ({properties: schema});
+    notion_request = (m, path, body) => { altered = [m, path, Object.keys(body.properties)]; schema[NEWCOMER_PROP] = {}; };
+    var sel = x => ({select: {name: x}});
+    var rule = (pos, r, tt, tea) => ({properties: {Type: {title: [{plain_text: pos}]}, 'Research Duty': sel(r), 'Tea Talk Duty': sel(tt), 'Tea Duty': sel(tea)}});
+    var page = (id, pos, join, ex, active) => ({id: id, properties: {Position: sel(pos), 'Join Date': {date: join ? {start: join} : null}, Active: {checkbox: active !== false},
+      'Excluded from research talk': {checkbox: ex.indexOf('research') >= 0}, 'Excluded from tea talk': {checkbox: ex.indexOf('tea_talk') >= 0}, 'Excluded from tea': {checkbox: ex.indexOf('tea') >= 0}}});
+    notion_query = db => db === 'rules'
+      ? [rule('PhD student', '360 days after joining', '210 days after joining', '180 days after joining'), rule('PhD student: joint', '360 days after joining', 'exempt', '180 days after joining'),
+         rule('Postdoc', '180 days after joining', '120 days after joining', '90 days after joining')]
+      : [page('new', 'PhD student', '2026-10-05', ['research', 'tea_talk', 'tea']), page('joint', 'PhD student: joint', '2026-10-05', ['research', 'tea_talk', 'tea']),
+         page('anna', 'Postdoc', '2023-09-01', ['research']), page('half', 'Postdoc', '2026-07-01', ['research', 'tea']),
+         page('nodate', 'Postdoc', null, ['research', 'tea_talk', 'tea']), page('gone', 'PhD student', '2026-10-05', ['tea'], false)];
+    notion_patch_page = (id, props) => patched.push([id, props[NEWCOMER_PROP].rich_text.map(x => x.text.content).join('')]);
+    var consts = {notion_people_db_id: 'people', notion_rota_rules_db_id: 'rules'};
+    assert.strictEqual(ensure_newcomer_prop(consts), true);
+    assert.deepStrictEqual(altered, ['patch', 'databases/people', [NEWCOMER_PROP]]);
+    assert.deepStrictEqual(patched, [['new', 'research, tea_talk, tea'], ['joint', 'research, tea'], ['half', 'research']]);
+    assert.strictEqual(ensure_newcomer_prop(consts), false, 'only once');
+    assert.strictEqual(patched.length, 3);
+  } finally { notion_get_database = saved[0]; notion_request = saved[1]; notion_query = saved[2]; notion_patch_page = saved[3]; start_of_today = saved[4]; }
+});
 results.join('\\n');
 `;
 // SECURITY: a web page can call every top-level function of its project, so the page project may only
@@ -2188,6 +2273,32 @@ const cronIds = [['https://gatsbyunit.github.io/gatsby-teabot/rotas/?person=0123
   .filter(([u, id]) => cron.notion_id_from_url(u) !== id);
 console.log((cronIds.length ? 'FAIL' : 'ok  ') + ' cron jobs: people found by the id in their address' + (cronIds.length ? ' (' + cronIds.map(x => x[0]) + ')' : ''));
 if (cronIds.length) process.exitCode = 1;
+// The Cron Jobs' weekly AddNewPeopleToRota takes only newcomer exemptions off (a tsar's stays)
+const anp = vm.createContext({Logger: {log: () => {}}, JSON, isNumeric: (x) => !isNaN(x), fmt_date_for_notion: (d) => d.toISOString().slice(0, 10), send_tsar_email: () => {}});
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'cron-jobs', 'AddNewPeopleToRota.js'), 'utf8'), anp);
+const anpPeople = {
+  anna: { Position: 'Postdoc', join: '2023-09-01', ex: { 'Excluded from research talk': true }, newcomer: '' },
+  sam: { Position: 'Postdoc', join: '2023-09-01', ex: { 'Excluded from research talk': true, 'Excluded from tea': true }, newcomer: 'research, tea' },
+};
+anp.TeaBot = { store_fetch: (url, params) => {
+  const body = JSON.parse(params.payload);
+  const reply = (results) => ({ getResponseCode: () => 200, getContentText: () => JSON.stringify({ results, has_more: false }) });
+  if (/rules/.test(url)) return reply([{ properties: { Type: { title: [{ text: { content: 'Postdoc' } }] }, 'Research Duty': { select: { name: '180 days after joining' } },
+    'Tea Talk Duty': { select: { name: '120 days after joining' } }, 'Tea Duty': { select: { name: '90 days after joining' } } } }]);
+  if (params.method === 'patch') {
+    const id = url.split('/').pop(), p = anpPeople[id];
+    Object.entries(body.properties).forEach(([k, v]) => { if (k === 'Newcomer exemptions') p.newcomer = v.rich_text.map((x) => x.text.content).join(''); else p.ex[k] = v.checkbox; });
+    return reply([]);
+  }
+  const box = body.filter.and.find((c) => c.checkbox && c.property !== 'Active').property;
+  return reply(Object.entries(anpPeople).filter(([, p]) => p.ex[box]).map(([id, p]) => ({ id,
+    properties: { 'Newcomer exemptions': { rich_text: p.newcomer ? [{ plain_text: p.newcomer }] : [] } } })));
+} };
+anp.add_new_people_to_rota('tsar@x', { notion_token: '', notion_people_db_id: 'people', notion_rota_rules_db_id: 'rules' });
+const anpOk = anpPeople.anna.ex['Excluded from research talk'] === true && anpPeople.sam.ex['Excluded from research talk'] === false
+  && anpPeople.sam.ex['Excluded from tea'] === false && anpPeople.sam.newcomer === '';
+console.log((anpOk ? 'ok  ' : 'FAIL') + ' cron jobs: the rota rules take off only newcomer exemptions; one a tsar ticked stays' + (anpOk ? '' : ' (' + JSON.stringify(anpPeople) + ')'));
+if (!anpOk) process.exitCode = 1;
 // The cancelled-title pattern has copies where the bot's code can't be shared: all must be the same
 const reCopies = ['apps-script/automation/Schedule.js', 'apps-script/cron-jobs/Utilities_TalkReminder.js', 'site/rotas/app.js', 'site/rotas/edit.js', 'mcp/server.js']
   .map(f => [f, (fs.readFileSync(path.join(__dirname, '..', f), 'utf8').match(/CANCELLED_TITLE_RE = (\/.+\/i);/) || [])[1]]);

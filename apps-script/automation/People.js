@@ -1,7 +1,20 @@
 // People come from the People table of the rota data; registered emails come from the identity sheet
 // (column A = the person's address on the site, B = name, C = email), which the old Cron Jobs keep in sync.
 
-const PEOPLE_CACHE_KEY = 'people:v6';
+const PEOPLE_CACHE_KEY = 'people:v7';
+
+// The exemptions a newcomer starts with ("Newcomer exemptions": keys of EXEMPT_KEYS, comma-separated): the Cron
+// Jobs' weekly AddNewPeopleToRota takes these, and only these, off when the rota rules say. An exemption a tsar
+// ticks later is on purpose and stays until someone unticks it (it used to come off again within the week).
+const NEWCOMER_PROP = 'Newcomer exemptions';
+const EXEMPT_KEYS = ['research', 'tea_talk', 'tea'];
+const EXEMPT_PROPS = {research: 'Excluded from research talk', tea_talk: 'Excluded from tea talk', tea: 'Excluded from tea'};
+const EXEMPT_FLAGS = {research: 'rt_excluded', tea_talk: 'tt_excluded', tea: 'tea_excluded'};
+
+function newcomer_keys(text){
+  var listed = String(text || '').split(',').map(function(x){ return x.trim(); });
+  return EXEMPT_KEYS.filter(function(k){ return listed.indexOf(k) >= 0; });
+}
 
 // Kept in the cache while neither the rota data nor the identity sheet changed (SheetCache.js); without their versions,
 // for five minutes.
@@ -29,12 +42,56 @@ function read_people(constants){
       tea_excluded: !!(props['Excluded from tea'] && props['Excluded from tea'].checkbox),
       tt_excluded: !!(props['Excluded from tea talk'] && props['Excluded from tea talk'].checkbox),
       rt_excluded: !!(props['Excluded from research talk'] && props['Excluded from research talk'].checkbox),
+      newcomer: newcomer_keys(plain_text(props[NEWCOMER_PROP])),   // which of these the rota rules still take off
       away_sheet: props['Away Date Sheet'] && props['Away Date Sheet'].url ? props['Away Date Sheet'].url : '',
       cluster_id: plain_text(props['Cluster ID']).trim().toLowerCase(),   // SWC username (Cluster.js)
       email: emails[id] ? emails[id].email : ''
     };
   });
   return people;
+}
+
+function newcomer_prop(keys){
+  var props = {};
+  props[NEWCOMER_PROP] = {rich_text: keys.length ? [{text: {content: keys.join(', ')}}] : []};
+  return props;
+}
+
+// days after joining the rota rules give, by position: {position: {research: n, tea_talk: n, tea: n}}, null where
+// the rule is not a number of days (exempt, upon request, depends)
+function rule_days(constants){
+  var out = {};
+  notion_query(constants['notion_rota_rules_db_id'], null, null, constants).forEach(function(page){
+    var p = page.properties, days = function(name){
+      var m = String(p[name] && p[name].select ? p[name].select.name : '').match(/^(\d+)\b/);
+      return m ? Number(m[1]) : null;
+    };
+    out[plain_text(p['Type']).trim()] = {research: days('Research Duty'), tea_talk: days('Tea Talk Duty'), tea: days('Tea Duty')};
+  });
+  return out;
+}
+
+// Once, when the field is missing (the hourly sync looks): adds it, and marks as newcomer exemptions those the rota
+// rules are still to take off (joined fewer days ago than the rule says). Anyone exempt beyond that point was
+// exempted on purpose: the weekly job would have taken it off otherwise. Returns whether it did anything.
+function ensure_newcomer_prop(constants){
+  var db = constants['notion_people_db_id'];
+  if (NEWCOMER_PROP in notion_get_database(db, constants).properties) return false;
+  var add = {};
+  add[NEWCOMER_PROP] = {rich_text: {}};
+  notion_request('patch', 'databases/' + db, {properties: add}, constants);
+  var rules = rule_days(constants), today = fmt_iso_date(start_of_today());
+  notion_query(db, null, null, constants).forEach(function(page){
+    var p = page.properties, box = function(name){ return !!(p[name] && p[name].checkbox); };
+    var pos = p['Position'] && p['Position'].select ? p['Position'].select.name : '';
+    var join = p['Join Date'] && p['Join Date'].date ? String(p['Join Date'].date.start).slice(0, 10) : '';
+    if (!box('Active') || !join || !rules[pos]) return;
+    var keys = EXEMPT_KEYS.filter(function(k){
+      return box(EXEMPT_PROPS[k]) && rules[pos][k] != null && sched_add_days(join, rules[pos][k]) > today;
+    });
+    if (keys.length) notion_patch_page(page.id, newcomer_prop(keys), constants);
+  });
+  return true;
 }
 
 // {person id: {email}} from the identity sheet (A = address with the id, C = email)

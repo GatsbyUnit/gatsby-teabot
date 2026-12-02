@@ -73,6 +73,10 @@ and after every change it makes, so edits made on the site or the tea page show 
   - **Newcomers** ("＋ Add a person"): name, position, joined date and email. They start exempt from research talks,
     tea talks and tea; the weekly Cron Job takes the exemptions off when the rota rules say (by position, counted
     from the joined date). The email goes into the identity sheet, so reminders reach them from the start.
+  - **Exemptions** (someone who can't do research talks, say): tick it in their form. It stays until someone unticks
+    it (only a newcomer's own exemptions come off by the rota rules: the "Newcomer exemptions" column). The bot hands
+    the slots they hold for that duty to the next person in line and emails them both; slots closer than 12 days
+    (3 for tea), upgrade talks and slots nobody is free for stay theirs, and the site lists them to sort out.
   - **Email:** the form shows the registered address half hidden; type a new one to change it (the old address gets
     a note). Members can still change their own on their tea page.
   - **Leavers:** untick "On the rotas". Their open swap requests are dropped, and the site lists the slots they still

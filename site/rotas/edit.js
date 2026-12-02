@@ -887,7 +887,8 @@
     : `<strong>${esc(p.name)}</strong>`}
       ${tsar ? `<div class="row">${mine.map((r) => `<label class="check"><input type="checkbox" name="rota" value="${r}"${(p.rotas || []).includes(r) ? ' checked' : ''}> ${r}</label>`).join('')}</div>` : ''}
       ${all ? `<div class="row"><span class="muted">Exempt from</span>${EXEMPT.map(([k, l]) => `<label class="check"><input type="checkbox" name="excluded" value="${k}"${(isNew || (p.excluded || []).includes(k)) ? ' checked' : ''}> ${l}</label>`).join('')}</div>
-        ${isNew ? '<p class="field-hint">Newcomers start exempt: the bot puts them on research talks, tea talks and tea when the rota rules say (by position, counted from Joined).</p>' : ''}
+        ${isNew ? '<p class="field-hint">Newcomers start exempt: the bot puts them on research talks, tea talks and tea when the rota rules say (by position, counted from Joined).</p>'
+    : `<p class="field-hint">${(p.newcomer || []).length ? `Until the rota rules put them on: ${(p.newcomer).map((k) => EXEMPT.find((x) => x[0] === k)[1].toLowerCase()).join(', ')}. ` : ''}An exemption you tick stays until someone unticks it, and the bot hands the slots they hold for it to the next person in line.</p>`}
         <label class="check"><input type="checkbox" name="active"${p.active || !p.id ? ' checked' : ''}> On the rotas${isNew ? '' : ' (untick when they leave the unit)'}</label>` : ''}
       <div class="actions"><button type="submit" class="edit-button primary">Save</button>
         <button type="button" class="edit-button" data-form-cancel>Cancel</button><span class="error" role="alert"></span></div>
@@ -933,6 +934,7 @@
           const saved = await R.api('api_site_save_person', token(), person);
           await putItem('people', saved);
           if (leaving) leaverNotice(saved);
+          else if (saved.handed_on?.length || saved.still_holds?.length) exemptNotice(saved);
         } else {
           R.route();
         }
@@ -976,6 +978,21 @@
     box.innerHTML = `<p><strong>${esc(p.name)}</strong> is off the rotas now: they won't be scheduled again${held.length ? '' : ', and they hold no upcoming slots'}.</p>
       ${held.length ? `<p>They still hold these slots. Give each to someone else (open it and change the person):</p>
         <ul>${held.map((s) => `<li><a href="${R.slotHref(s.id)}">${dayFmt.format(s.startDate)}, ${esc(R.TYPES[s.type]?.label || s.type)}</a> · ${duty(s, p.id)}</li>`).join('')}</ul>` : ''}
+      <button type="button" class="edit-button small" data-notice-close>OK</button>`;
+    const at = document.querySelector('[data-view="people"] .view-bar') || document.querySelector('#main .page-head');
+    if (at) at.after(box); else document.querySelector('#main').prepend(box);
+    box.querySelector('[data-notice-close]').addEventListener('click', () => box.remove());
+  }
+
+  // someone newly exempt from a duty: what the bot handed on, and what is still theirs (hand_on_exempted)
+  function exemptNotice(p) {
+    const box = document.createElement('div');
+    box.className = 'notice-box';
+    box.setAttribute('role', 'status');
+    box.innerHTML = `${p.handed_on.length ? `<p>The bot handed <strong>${esc(p.name)}</strong>'s slots for that duty to the next person in line and emailed them both:</p>
+        <ul>${p.handed_on.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+      ${p.still_holds.length ? `<p>These are still theirs. Give each to someone else (open it and change the person):</p>
+        <ul>${p.still_holds.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
       <button type="button" class="edit-button small" data-notice-close>OK</button>`;
     const at = document.querySelector('[data-view="people"] .view-bar') || document.querySelector('#main .page-head');
     if (at) at.after(box); else document.querySelector('#main').prepend(box);

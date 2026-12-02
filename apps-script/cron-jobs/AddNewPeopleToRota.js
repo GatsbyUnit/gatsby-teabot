@@ -1,4 +1,7 @@
 // this function periodically adds people to rota. Periods of exemption differ according to their positions, taken from the rota rules in the rota data (the bot's sheet).
+// Only newcomer exemptions come off: those listed in a person's "Newcomer exemptions" (the site lists a newcomer's
+// exemptions there; automation People.js). An exemption a tsar ticked later is on purpose and stays: this job used to
+// take every exemption off once the person had been in the unit long enough, so a deliberate one lasted a week.
 
 function add_new_people_to_rota_wrapper(){
   const constants = get_global_constants();
@@ -36,6 +39,7 @@ function add_new_people_to_rota(admin_email, constants) {
 
   var duty_types = ["Tea Duty", "Research Duty", "Tea Talk Duty"];
   var exclude_duty_checkboxes = ["Excluded from tea", "Excluded from research talk", "Excluded from tea talk"];
+  var newcomer_keys = ["tea", "research", "tea_talk"];   // as in "Newcomer exemptions"
 
   var count = 0;
   var success_count = 0;  
@@ -110,6 +114,7 @@ function add_new_people_to_rota(admin_email, constants) {
         };
         var people = send_http_request_anptr('https://api.notion.com/v1/databases/' + people_db_id + '/query', data, params, admin_email, constants);
         if (people === false) { return; }
+        people = people.filter(function(person){ return newcomer_exemptions_anptr(person).indexOf(newcomer_keys[d]) >= 0; });
 
         var count = count + people.length;
   
@@ -118,6 +123,8 @@ function add_new_people_to_rota(admin_email, constants) {
           var notion_id = people[p]['id']; 
           var prop = {};
           prop[exclude_duty_checkbox] = { 'checkbox': false };
+          var left = newcomer_exemptions_anptr(people[p]).filter(function(k){ return k !== newcomer_keys[d]; });
+          prop['Newcomer exemptions'] = { 'rich_text': left.length ? [{ 'text': { 'content': left.join(', ') } }] : [] };
           var data = {
             'properties': prop
           };
@@ -144,6 +151,13 @@ function add_new_people_to_rota(admin_email, constants) {
   // nothing from them
   Logger.log('New people added to the rota: ' + success_count + ' of ' + count + ', ' + fail_count + ' failed');
 
+}
+
+// the keys listed in a person's "Newcomer exemptions" (research, tea_talk, tea)
+function newcomer_exemptions_anptr(person){
+  var prop = person['properties'] && person['properties']['Newcomer exemptions'];
+  var text = prop && prop['rich_text'] ? prop['rich_text'].map(function(t){ return t['plain_text']; }).join('') : '';
+  return text.split(',').map(function(x){ return x.trim(); }).filter(function(x){ return x; });
 }
 
 function send_http_request_anptr(url, data, params, email, constants){

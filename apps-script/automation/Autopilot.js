@@ -288,13 +288,14 @@ function auto_organiser(rota, ctx){
 }
 
 // One email to a person on duty. opts.live: the day it goes on the calendar (yyyy-MM-dd; empty = it is on it
-// already); opts.from: the person they take over from. Returns whether an email went out.
+// already); opts.from: the person they take over from; opts.reason: what follows their name (default ", who can't
+// make it"). Returns whether an email went out.
 function duty_mail(row, role, id, ctx, today, opts){
   var p = ctx.people[id];
   if (!p || !p.email) return false;
   var m = duty_message(row, role);
   var blocks = [m.text];
-  if (opts.from) blocks.push('You take over from ' + mail_name(opts.from, ctx.people) + ', who can\'t make it.');
+  if (opts.from) blocks.push('You take over from ' + mail_name(opts.from, ctx.people) + ('reason' in opts ? opts.reason : ', who can\'t make it') + '.');
   blocks = blocks.concat(m.more);
   var deadline = handon_deadline(row, role);
   blocks.push(deadline >= today

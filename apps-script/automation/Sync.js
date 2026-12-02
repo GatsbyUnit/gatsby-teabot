@@ -34,6 +34,7 @@ function run_sync(){
   try {
     var ctx = make_context(constants, get_settings());
     tick('context');
+    try { ensure_newcomer_prop(constants); } catch (err) { Logger.log('Newcomer exemptions: ' + err); }   // once (People.js); never stops the sync
     maybe_go_live(ctx);
     sync_all(ctx);
     if (!ctx.settings.dry_run) remind_swap_requests(ctx);

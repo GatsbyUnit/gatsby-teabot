@@ -727,6 +727,7 @@ function site_person(page){
     excluded: [['research', 'Excluded from research talk'], ['tea_talk', 'Excluded from tea talk'], ['tea', 'Excluded from tea']]
       .filter(function(x){ return box(x[1]); }).map(function(x){ return x[0]; }),
     joined: join ? join.start : null,
+    newcomer: newcomer_keys(plain_text(p[NEWCOMER_PROP])),   // exemptions the rota rules still take off (People.js)
     cluster_id: plain_text(p['Cluster ID']).trim()   // their SWC username, for the cluster's awaydate tool (Cluster.js)
   };
 }
@@ -899,6 +900,8 @@ function site_notion_date(start, end){
 // A person, new (no id; tea tsar and unit admins) or changed. Rota tsars may only tick their own rota. Those who edit
 // everything also set the registered email (email: a new address; left out or empty keeps it). Taking someone off
 // the rotas (active false) also drops their open swap requests; the site then lists the slots they still hold.
+// Exemptions: a newcomer's are newcomer exemptions, which the rota rules take off; one ticked later stays, and the
+// slots they hold for that duty are handed on (hand_on_exempted): the answer's handed_on and still_holds say how.
 function api_site_save_person(token, person){
   var ed = site_editor(token);
   var constants = ed.constants, may = ed.rights.people, all = may.indexOf('all') >= 0;
@@ -924,9 +927,10 @@ function api_site_save_person(token, person){
     props['Name'] = {title: chunk_text(name.slice(0, 200))};
     props['Position'] = person.position ? {select: {name: String(person.position)}} : {select: null};
     props['Active'] = {checkbox: !!person.active};
-    [['research', 'Excluded from research talk'], ['tea_talk', 'Excluded from tea talk'], ['tea', 'Excluded from tea']].forEach(function(x){
-      props[x[1]] = {checkbox: (person.excluded || []).indexOf(x[0]) >= 0};
-    });
+    var excluded = EXEMPT_KEYS.filter(function(k){ return (person.excluded || []).indexOf(k) >= 0; });
+    EXEMPT_KEYS.forEach(function(k){ props[EXEMPT_PROPS[k]] = {checkbox: excluded.indexOf(k) >= 0}; });
+    var newly = before ? excluded.filter(function(k){ return !before[EXEMPT_FLAGS[k]]; }) : [];
+    Object.assign(props, newcomer_prop(before ? (before.newcomer || []).filter(function(k){ return excluded.indexOf(k) >= 0; }) : excluded));
     props['Join Date'] = {date: person.joined && /^\d{4}-\d{2}-\d{2}$/.test(person.joined) ? {start: person.joined} : null};
     if ('cluster_id' in person){
       var cid = String(person.cluster_id || '').trim().toLowerCase();
@@ -958,10 +962,17 @@ function api_site_save_person(token, person){
     swap_requests().filter(function(r){ return r.from === id || r.to === id; }).forEach(function(r){ drop_swap_request(r.code); });
     what += ', taken off the rotas';
   }
+  var handed = null;
+  if (all && newly.length && person.active){
+    what += ', exempt from ' + newly.join(', ');
+    try { handed = hand_on_exempted(saved.id, newly, make_context(constants, get_settings())); }
+    catch (err) { handed = {handed: [], held: ['their slots could not be handed on (' + (err && err.message || err) + '): please check them']}; }
+  }
   site_forget('data');
   log_site_edit(ed, what);
   list_todo(list_moves(before, after), constants, site_name(ed) + ' changed ' + after.name + ' on the Gatsby Rotas site.');
   saved.email_hint = email ? mask_email(email) : before && before.email ? mask_email(before.email) : '';
+  if (handed){ saved.handed_on = handed.handed; saved.still_holds = handed.held; }
   return saved;
 }
 
