@@ -1,6 +1,13 @@
 {
   "timeZone": "Europe/London",
   "dependencies": {
+    "enabledAdvancedServices": [
+      {
+        "userSymbol": "Drive",
+        "serviceId": "drive",
+        "version": "v3"
+      }
+    ],
     "libraries": [
       {
         "userSymbol": "TeaBot",

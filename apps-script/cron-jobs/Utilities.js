@@ -76,13 +76,6 @@ function get_notion_id_from_url(notion_url){
   }
 }
 
-function check_email_in_user_array(email, user_array){
-  for (var i = 0; i < user_array.length; i++) {
-    if (email == user_array[i].getEmail()){ return true;}
-  }
-  return false;
-}
-
 function get_email_from_notion_id_vanilla(notion_id, mapping_sheet_id){
   var mapping_sheet = SpreadsheetApp.openById(mapping_sheet_id).getSheets()[0];
   var text_finder = mapping_sheet.createTextFinder(remove_hyphen_from_id(notion_id)).findNext();

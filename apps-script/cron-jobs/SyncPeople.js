@@ -354,9 +354,7 @@ function sync_away_date_sheets(swc_cluster_bot_email, people, admin_email, notio
         if (sheet_title != title) { sheet.getRange('F2').setValue(title); }
         if (sheet_notion_url != notion_url) { sheet.getRange('H2').setValue(notion_url); }
         if (sheet_cluster_id != cluster_id) { sheet.getRange('J2').setValue(cluster_id); }
-        if ( email !== false ) {
-          if ( !check_email_in_user_array(email, file.getEditors())) { file.addEditor(email); }
-        }
+        if ( email !== false ) { share_away_sheet(file, email); }
         if (away_date_sheet_url !== file.getUrl()){ update_away_date_sheet_url(notion_id, file.getUrl(), admin_email, notion_token, constants);  }
         break inner_loop;
       }
@@ -410,7 +408,7 @@ function sync_away_date_sheets(swc_cluster_bot_email, people, admin_email, notio
       new_sheet.getRange('F2').setValue(title);
       new_sheet.getRange('H2').setValue(notion_url);
       new_sheet.getRange('J2').setValue(cluster_id);
-      if ( email!== false ) { new_file.addEditor(email); }
+      if ( email!== false ) { share_away_sheet(new_file, email); }
       // (the cluster's awaydate tool no longer writes to the sheets itself: it goes through the bot, Cluster.js)
       update_away_date_sheet_url(notion_id, new_file.getUrl(), admin_email, notion_token, constants); 
     }
@@ -420,6 +418,24 @@ function sync_away_date_sheets(swc_cluster_bot_email, people, admin_email, notio
   Logger.log('Synced people with away date sheets: ' + new_people_count + ' added, ' + deleted_count + ' deleted');
 }
 
+// Shares a person's away-date sheet with their registered address, without Drive's own "… shared a spreadsheet
+// with you" email: that email is a bare link nobody expects, and for an address with no Google account behind it
+// (most UCL ones) the link only says "You need access". Drive refuses a share without that email to such an
+// address; those people keep their away dates on their tea page (the same dates) instead. Returns whether the
+// sheet is shared with them.
+function share_away_sheet(file, email){
+  email = String(email).trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+$/.test(email)) return false;
+  var editors = file.getEditors().map(function(u){ return String(u.getEmail()).toLowerCase(); });
+  if (editors.indexOf(email) >= 0) return true;
+  try {
+    Drive.Permissions.create({role: 'writer', type: 'user', emailAddress: email}, file.getId(), {sendNotificationEmail: false});
+    return true;
+  } catch (err) {
+    Logger.log('Not shared (no Google account for the registered address?): ' + file.getName() + ': ' + err);
+    return false;
+  }
+}
 
 function fill_in_name_files(people, admin_email, names_file, rt_file, tt_file, t_file, constants){
   var names_ls = [];

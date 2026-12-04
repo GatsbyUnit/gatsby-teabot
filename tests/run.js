@@ -2333,6 +2333,23 @@ const cronIds = [['https://gatsbyunit.github.io/gatsby-teabot/rotas/?person=0123
   .filter(([u, id]) => cron.notion_id_from_url(u) !== id);
 console.log((cronIds.length ? 'FAIL' : 'ok  ') + ' cron jobs: people found by the id in their address' + (cronIds.length ? ' (' + cronIds.map(x => x[0]) + ')' : ''));
 if (cronIds.length) process.exitCode = 1;
+// Away-date sheets are shared without Drive's own "shared with you" email (Zaman got one whose link said "You need
+// access": a UCL address with no Google account); Drive refuses such a share to an address without one: skipped
+const shares = [];
+cron.Logger = {log: () => {}};
+cron.Drive = {Permissions: {create: (perm, id, opts) => {
+  if (perm.emailAddress === 'nogoogle@ucl.ac.uk') throw new Error('API call to drive.permissions.create failed with error: Bad Request');
+  shares.push([perm, id, opts]);
+}}};
+const awayFile = (editors) => ({getId: () => 'f1', getName: () => '[Gatsby Tea Away Dates] Lena Weber', getEditors: () => editors.map(e => ({getEmail: () => e}))});
+const shareProblems = [];
+if (cron.share_away_sheet(awayFile([]), ' Lena@x.org') !== true || shares.length !== 1) shareProblems.push('new editor');
+else if (shares[0][0].emailAddress !== 'lena@x.org' || shares[0][0].role !== 'writer' || shares[0][1] !== 'f1' || shares[0][2].sendNotificationEmail !== false) shareProblems.push('silent writer share');
+if (cron.share_away_sheet(awayFile(['lena@x.org']), 'LENA@x.org') !== true || shares.length !== 1) shareProblems.push('already an editor (any case)');
+if (cron.share_away_sheet(awayFile([]), 'nogoogle@ucl.ac.uk') !== false || shares.length !== 1) shareProblems.push('no Google account');
+if (cron.share_away_sheet(awayFile([]), 'No id [p1] found.') !== false || shares.length !== 1) shareProblems.push('not an address');
+console.log((shareProblems.length ? 'FAIL' : 'ok  ') + ' cron jobs: away-date sheets shared without Drive\'s email, addresses without a Google account skipped' + (shareProblems.length ? ' (' + shareProblems + ')' : ''));
+if (shareProblems.length) process.exitCode = 1;
 // The Cron Jobs' weekly AddNewPeopleToRota takes only newcomer exemptions off (a tsar's stays)
 const anp = vm.createContext({Logger: {log: () => {}}, JSON, isNumeric: (x) => !isNaN(x), fmt_date_for_notion: (d) => d.toISOString().slice(0, 10), send_tsar_email: () => {}});
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'cron-jobs', 'AddNewPeopleToRota.js'), 'utf8'), anp);
