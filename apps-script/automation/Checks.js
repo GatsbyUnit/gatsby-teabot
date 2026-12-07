@@ -35,12 +35,10 @@ function send_examples(){
     send_mail(me, 'Could not match a name in the TNJC calendar', digest_blocks([f], false, ctx.log.getUrl()), constants, {as: 'tsar'});
     // 4. someone asked for their personal page link
     send_mail(me, 'Your tea page', page_link_blocks(personal_link('0'.repeat(40), ctx.settings)), constants);
-    // 5. a presenter reminder from the old Cron Jobs (plain text, as before), now ending with the tea page line
-    MailApp.sendEmail(me, '[Example] [Gatsby Tea Bot] REMINDER TNJC Presentation on 10 Nov 2026',
-      'Hi,\n\nThis is a reminder for your talk next week. \n\n=============\n\nTitle: \nType: TNJC\nTime: 13:30 - 14:30, 10 Nov 2026\nPresenter: ' + person.name + '\nZoom Link: ' + constants['gatsby_zoom_link'] + '\nDescription: \n=============\n\n' +
-      '(... rest of the usual reminder text ...)\n\n' +
-      'Swap your slot, add your title or set away dates on your tea page:\n' + personal_link('0'.repeat(40), ctx.settings) + '\n\n\n\n--------\nGatsby Tea Bot @ 2026\n' + site_url(get_settings()), {name: 'Gatsby Tea Bot'});
-    sent.push('REMINDER TNJC Presentation (old format + page line)');
+    // 5. a reminder before a duty (the Cron Jobs say when and to whom; Reminders.js makes it)
+    var rm = reminder_message(row, 'presenter', 'next week', {presenters: [person.name], tea: []}, personal_link('0'.repeat(40), ctx.settings),
+                              fmt_iso_date(start_of_today()), constants['gatsby_zoom_link']);
+    send_mail(me, rm.subject, rm.blocks, constants);
   } finally {
     send_mail = real_send;
   }

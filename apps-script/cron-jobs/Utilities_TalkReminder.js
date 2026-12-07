@@ -1,6 +1,46 @@
 // cancelled titles, also misspelt (canceled, cancelld, canclled, cancellation…), "called off", "No TNJC/talk/tea…"; same pattern as is_cancelled_title (automation, Schedule.js)
 var CANCELLED_TITLE_RE = /\bcan?c+[ae]?l+(?:e?d|ation|ing)?\b|\bcalled\s+off\b|\bno\s+(?:tnjc|mljc|csnjc|jc|talk|research\s+talk|tea|seminar|journal\s+club)\b/i;
 
+// The subject of a reminder for someone on duty, in the words of the tea page and the bot's other emails
+// (TeaBot.duty_label, WebApp.js): "🍵 Reminder: tea duty at the research talk on 14 Dec 2026", "🧪 Reminder: giving
+// the research talk on …", "☕ Reminder: coffee cleaning in the week of …". Not the slot type and the duty side by
+// side: "Research Talk Tea Duty" read as a research talk at first sight. when: " on 14 Dec 2026" or the like.
+function duty_reminder_subject(talk_type, talk_title, csnjc, role, when){
+  var row = {type: talk_type, title: talk_title, csnjc: csnjc === true};
+  try {
+    return TeaBot.with_emoji(row, role, 'Reminder: ' + duty_reminder_what(talk_type, talk_title, csnjc, role) + when);
+  } catch (e) {
+    Logger.log('duty_reminder_subject: ' + e);
+    return 'Reminder: ' + duty_reminder_what(talk_type, talk_title, csnjc, role) + when;
+  }
+}
+
+// what the person does, for a sentence: "tea duty at the research talk", "presenting at TNJC (CSNJC)"
+function duty_reminder_what(talk_type, talk_title, csnjc, role){
+  try {
+    var what = TeaBot.duty_label({type: talk_type, title: talk_title, csnjc: csnjc === true}, role);
+    return what.charAt(0).toLowerCase() + what.slice(1);
+  } catch (e) {
+    Logger.log('duty_reminder_what: ' + e);
+    return talk_type === 'Coffee Cleaning' ? 'coffee cleaning' : role === 'tea' ? 'tea duty' : 'your talk';
+  }
+}
+
+// The reminder as the bot's other emails look (TeaBot.send_duty_reminder, Reminders.js of the automation: HTML and
+// plain text, the talk's own times, one email per person with their own tea page link). Returns the addresses it
+// did not reach, all of them if the automation can't be called: those get the plain reminder made here, so nobody
+// misses one.
+function remind_through_bot(page, role, when, to, names){
+  var all = to.map(function(p){ return p.email; });
+  try {
+    var sent = TeaBot.send_duty_reminder(page, role, when, to, names);
+    return all.filter(function(e){ return sent.indexOf(e) < 0; });
+  } catch (e) {
+    Logger.log('send_duty_reminder: ' + e);
+    return all;
+  }
+}
+
 function talkreminder(admin_email, talk_date, email_option, talk_date_name, constants) {
   // email_option has to be "duty_people" or "group"
   if (email_option !== "group" && email_option !== "duty_people" && email_option !== "coffee_people"){
@@ -261,6 +301,7 @@ function talkreminder(admin_email, talk_date, email_option, talk_date_name, cons
     if (email_option == 'group' || email_option == 'duty_people'){
       // send emails to tea people, if any
       email_list = [];
+      var to = [];
       for (var i=0; i<tea_people_ids.length; i=i+1){
         var email_response = get_email_from_notion_id(tea_people_ids[i]['id'], mapping_sheet_id);
         if (typeof email_response == "string"){
@@ -268,14 +309,16 @@ function talkreminder(admin_email, talk_date, email_option, talk_date_name, cons
           Logger.log(email_response); // skip this email
         } else {
           email_list.push(email_response[0]);
+          to.push({id: tea_people_ids[i]['id'], email: email_response[0]});
         }
       }  
 
-      if  (email_list.length > 0){
-        if (talk_type !== 'Coffee Cleaning' ) {
-          send_email(email_list.join(","), "REMINDER " + talk_type + " Tea Duty on " + talk_date_string, 
+      if  (email_list.length > 0 && talk_type !== 'Coffee Cleaning'){
+        email_list = remind_through_bot(relevant_talk, 'tea', talk_date_name, to, {presenters: presenter_names, tea: tea_people_names});
+        if (email_list.length > 0) {
+          send_email(email_list.join(","), duty_reminder_subject(talk_type, talk_title, talk_if_CSNJC, 'tea', " on " + talk_date_string), 
             "Hi,\n\n" + 
-            "This is a reminder for your tea duty " + talk_date_name + ". \n\n=============\n\n" +
+            "This is a reminder for your " + duty_reminder_what(talk_type, talk_title, talk_if_CSNJC, 'tea') + " " + talk_date_name + ". \n\n=============\n\n" +
             "Title: " + talk_title + "\n" +
             "Type: " + talk_type + "\n" +
             "Time: " + talk_start_time + " - " + talk_end_time + ", " + talk_date_string + "\n" +
@@ -295,6 +338,7 @@ function talkreminder(admin_email, talk_date, email_option, talk_date_name, cons
         }
 
         var email_list = [];
+        var to = [];
         for (var i=0; i<presenter_ids.length; i=i+1){
           var email_response = get_email_from_notion_id(presenter_ids[i]['id'], mapping_sheet_id);
           if (typeof email_response == "string"){
@@ -302,10 +346,12 @@ function talkreminder(admin_email, talk_date, email_option, talk_date_name, cons
             Logger.log(email_response); // skip this email
           } else {
             email_list.push(email_response[0]);
+            to.push({id: presenter_ids[i]['id'], email: email_response[0]});
           }
         }
+        if  (email_list.length > 0) email_list = remind_through_bot(relevant_talk, 'presenter', talk_date_name, to, {presenters: presenter_names, tea: tea_people_names});
         if  (email_list.length > 0){
-          send_email(email_list.join(","), "REMINDER " + talk_type + " Presentation on " + talk_date_string, 
+          send_email(email_list.join(","), duty_reminder_subject(talk_type, talk_title, talk_if_CSNJC, 'presenter', " on " + talk_date_string), 
             "Hi,\n\n" + 
             "This is a reminder for your talk " + talk_date_name + ". \n\n=============\n\n" +
             "Title: " + talk_title + "\n" +
@@ -324,6 +370,7 @@ function talkreminder(admin_email, talk_date, email_option, talk_date_name, cons
     if (email_option == 'coffee_people'){
       // get people's emails
       email_list = [];
+      var to = [];
       for (var i=0; i<tea_people_ids.length; i=i+1){
         var email_response = get_email_from_notion_id(tea_people_ids[i]['id'], mapping_sheet_id);
         if (typeof email_response == "string"){
@@ -331,9 +378,11 @@ function talkreminder(admin_email, talk_date, email_option, talk_date_name, cons
           Logger.log(email_response); // skip this email
         } else {
           email_list.push(email_response[0]);
+          to.push({id: tea_people_ids[i]['id'], email: email_response[0]});
         }
       }  
 
+      if  (email_list.length > 0 && talk_type == 'Coffee Cleaning') email_list = remind_through_bot(relevant_talk, 'tea', talk_date_name, to, {presenters: [], tea: tea_people_names});
       if  (email_list.length > 0){
         if (talk_type == 'Coffee Cleaning' ) {
           /* add a special nudge if it's a Wednesday */ 
@@ -342,7 +391,7 @@ function talkreminder(admin_email, talk_date, email_option, talk_date_name, cons
             wed_special_text = "It's also a Wednesday, so time for doing the weekly duties!"; 
           }
           /* send reminder */
-          send_email(email_list.join(","), "REMINDER " + talk_type + " on " + talk_date_name, 
+          send_email(email_list.join(","), duty_reminder_subject(talk_type, talk_title, talk_if_CSNJC, 'tea', " in the week of " + talk_start_date), 
             "Hi,\n\n" + 
             "This is a reminder for your coffee cleaning duty. " + wed_special_text + "\n\n=============\n\n" +
             "Week: " + talk_start_date + " - " + talk_end_date + ", i.e. " + talk_date_name + "\n" +

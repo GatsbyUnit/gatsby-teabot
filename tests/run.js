@@ -1929,6 +1929,39 @@ t('autopilot: duty emails per kind of slot', () => {
   assert.strictEqual(duty_message(row({type: 'Coffee Cleaning', start: new Date(2026, 11, 7)}), 'tea').subject, 'Coffee cleaning in the week of Mon 7 Dec 2026');
   assert.strictEqual(duty_message(row({type: 'Just Tea', start: d}), 'tea').text, 'You are on tea duty on **Mon 7 Dec 2026, 15:00**.');
 });
+t('duty reminders: the duty named as on the tea page, the talk own times (not the calendar slack), one format', () => {
+  var rt = row({type: 'Research Talk', title: 'Spikes', start: new Date('2026-12-14T15:00:00Z'), end: new Date('2026-12-14T16:00:00Z'), tea_ids: ['j']});
+  var names = {presenters: ['Marta Sartori'], tea: ['Jan Bauer']};
+  var flat = (m) => blocks_to_text(m.blocks).split('\\n').map(l => l.trim()).join(' ');
+  var tea = reminder_message(rt, 'tea', 'next week', names, 'https://page/t', '2026-12-07', 'https://zoom/j');
+  assert.strictEqual(tea.subject, '🍵 Reminder: tea duty at the research talk on Mon 14 Dec 2026');
+  var tt = flat(tea);
+  assert.ok(tt.indexOf('You are on tea duty for the research talk next week: Mon 14 Dec 2026, 15:00–15:50.') >= 0, tt);
+  assert.ok(tt.indexOf('Have the tea ready by 14:55') >= 0 && tt.indexOf('blue timer at 15:00: 50 minutes') >= 0, tt);
+  assert.ok(tt.indexOf('16:00') < 0, 'not the calendar end: ' + tt);
+  assert.ok(tt.indexOf('Title') >= 0 && tt.indexOf('Spikes') >= 0 && tt.indexOf('Presenter') >= 0 && tt.indexOf('Join on Zoom <https://zoom/j>') >= 0, tt);
+  assert.ok(tt.indexOf("by Fri 11 Dec 2026") >= 0 && tt.indexOf('Open my tea page: https://page/t') >= 0, tt);
+  var pres = reminder_message(rt, 'presenter', 'today', names, '', '2026-12-14', '');
+  assert.strictEqual(pres.subject, '🧪 Reminder: giving the research talk on Mon 14 Dec 2026');
+  var pt = flat(pres);
+  assert.ok(pt.indexOf('You are giving the research talk today: Mon 14 Dec 2026, 15:00–15:50.') >= 0 && pt.indexOf('Research talks last 50 minutes including questions: aim for about 40 minutes') >= 0, pt);
+  assert.ok(pt.indexOf('agree it with a colleague and hand it over with Swap') >= 0 && pt.indexOf('Add your title') < 0, pt);
+  var tk = row({type: 'Tea Talk', start: new Date('2026-12-15T15:30:00Z'), end: new Date('2026-12-15T16:00:00Z')});
+  var tkt = flat(reminder_message(tk, 'presenter', 'the week after next', {presenters: ['V'], tea: ['R']}, '', '2026-12-01', ''));
+  assert.ok(tkt.indexOf('Tue 15 Dec 2026, 15:30–15:45') >= 0 && tkt.indexOf('Tea talks last 15 minutes') >= 0 && tkt.indexOf('Add your title on your tea page') >= 0 && tkt.indexOf('by Thu 3 Dec 2026') >= 0, tkt);
+  var jc = row({type: 'TNJC', csnjc: true, start: new Date('2026-12-15T13:30:00Z'), end: new Date('2026-12-15T14:30:00Z')});
+  var jm = reminder_message(jc, 'presenter', 'next week', {presenters: ['M'], tea: []}, '', '2026-12-08', '');
+  assert.strictEqual(jm.subject, '🧠 Reminder: presenting at TNJC (CSNJC) on Tue 15 Dec 2026');
+  assert.ok(flat(jm).indexOf('13:30–14:30') >= 0 && flat(jm).indexOf('Add the paper') >= 0 && flat(jm).indexOf('minutes including questions') < 0, flat(jm));
+  var cx = reminder_message(row({type: 'Research Talk', title: 'Cancelled', start: rt.start, end: rt.end}), 'tea', 'today', names, '', '2026-12-14', '');
+  assert.ok(cx.subject.indexOf('tea duty (just tea: the talk is cancelled)') >= 0 && flat(cx).indexOf('15:00–16:00') >= 0 && flat(cx).indexOf('timer') < 0, flat(cx));
+  var up = row({type: 'Research Talk', title: 'UPGRADE TALK: Ana', start: rt.start, end: rt.end});
+  assert.ok(flat(reminder_message(up, 'presenter', 'next week', names, '', '2026-12-01', '')).indexOf('15:00–16:00') >= 0, 'an upgrade talk keeps its calendar times');
+  var cf = row({type: 'Coffee Cleaning', start: new Date('2026-12-14'), end: new Date('2026-12-18'), description: '[Daily duties]\\n  - Clean the head'});
+  var cm = reminder_message(cf, 'tea', 'today', {presenters: [], tea: ['Arpit']}, '', '2026-12-16', '');
+  assert.strictEqual(cm.subject, '☕ Reminder: coffee cleaning in the week of Mon 14 Dec 2026');
+  assert.ok(flat(cm).indexOf('You are on coffee cleaning this week: Mon 14 Dec 2026 – Fri 18 Dec 2026.') >= 0 && flat(cm).indexOf('DUTIES') >= 0 && flat(cm).indexOf('Clean the head') >= 0 && flat(cm).indexOf('Zoom') < 0, flat(cm));
+});
 t('autopilot: coffee duty email says confirmed and daily emails, not calendar', () => {
   var saved = {send_mail: send_mail, tea_page_link_for: tea_page_link_for, auto_organiser: auto_organiser};
   try {
@@ -2390,6 +2423,26 @@ const tplOk = /by .*: the bot hands it/.test(tpl.cant_make_it_line(inDays(14), '
   && /Agree a swap/.test(tpl.cant_make_it_line(inDays(7), 'presenter')) && /by /.test(tpl.cant_make_it_line(inDays(7), 'tea')) && /Agree a swap/.test(tpl.cant_make_it_line(inDays(2), 'tea'));
 console.log((tplOk ? 'ok  ' : 'FAIL') + " reminders: Can't make it after the two-week reminder (talks) and the one-week one (tea), a swap after the cut-off");
 if (!tplOk) process.exitCode = 1;
+// the Cron Jobs' reminders name the duty as the tea page does ("tea duty at the research talk"), not "Research Talk Tea Duty"
+const trmBot = vm.createContext({console, Buffer, require_crypto: require('crypto'), Intl});
+vm.runInContext(stubs + src, trmBot);
+const trm = vm.createContext({Logger: {log: () => {}}, TeaBot: {duty_label: trmBot.duty_label, with_emoji: trmBot.with_emoji}});
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'cron-jobs', 'Utilities_TalkReminder.js'), 'utf8'), trm);
+const trmGot = [trm.duty_reminder_subject('Research Talk', 'Spikes', false, 'tea', ' on 14 Dec 2026'),
+  trm.duty_reminder_subject('Research Talk', 'Cancelled', false, 'tea', ' on 14 Dec 2026'),
+  trm.duty_reminder_subject('Research Talk', 'Spikes', false, 'presenter', ' on 14 Dec 2026'),
+  trm.duty_reminder_subject('TNJC', '', true, 'presenter', ' on 14 Dec 2026'),
+  trm.duty_reminder_subject('Coffee Cleaning', '', false, 'tea', ' in the week of 14 Dec 2026'),
+  trm.duty_reminder_what('Tea Talk', '', false, 'tea')];
+const trmWant = ['🍵 Reminder: tea duty at the research talk on 14 Dec 2026', '🍵 Reminder: tea duty (just tea: the talk is cancelled) on 14 Dec 2026',
+  '🧪 Reminder: giving the research talk on 14 Dec 2026', '🧠 Reminder: presenting at TNJC (CSNJC) on 14 Dec 2026',
+  '☕ Reminder: coffee cleaning in the week of 14 Dec 2026', 'tea duty at the tea talk'];
+const trmFallback = vm.createContext({Logger: {log: () => {}}, TeaBot: {}});
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'cron-jobs', 'Utilities_TalkReminder.js'), 'utf8'), trmFallback);
+const trmOk = JSON.stringify(trmGot) === JSON.stringify(trmWant)
+  && trmFallback.duty_reminder_subject('Research Talk', '', false, 'tea', ' on 14 Dec 2026') === 'Reminder: tea duty on 14 Dec 2026';
+console.log((trmOk ? 'ok  ' : 'FAIL') + ' reminders: the subject says what you do ("tea duty at the research talk"), as the tea page does' + (trmOk ? '' : ' (' + JSON.stringify(trmGot) + ')'));
+if (!trmOk) process.exitCode = 1;
 // "Can't make it" cut-offs: the same in the automation and in the Cron Jobs' reminders
 const hoCopies = ['apps-script/automation/CantMakeIt.js', 'apps-script/cron-jobs/TeaPageLink.js']
   .map(f => [f, (fs.readFileSync(path.join(__dirname, '..', f), 'utf8').match(/HANDON_DAYS = (\{[^}]+\});/) || [])[1]]);
