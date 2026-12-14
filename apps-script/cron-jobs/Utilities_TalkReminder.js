@@ -5,13 +5,17 @@ var CANCELLED_TITLE_RE = /\bcan?c+[ae]?l+(?:e?d|ation|ing)?\b|\bcalled\s+off\b|\
 // (TeaBot.duty_label, WebApp.js): "🍵 Reminder: tea duty at the research talk on 14 Dec 2026", "🧪 Reminder: giving
 // the research talk on …", "☕ Reminder: coffee cleaning in the week of …". Not the slot type and the duty side by
 // side: "Research Talk Tea Duty" read as a research talk at first sight. when: " on 14 Dec 2026" or the like.
-function duty_reminder_subject(talk_type, talk_title, csnjc, role, when){
+// today_at: the start ("15:00") for a reminder on the day itself, which then reads "🍵 TODAY! Tea duty at the research
+// talk, 15:00", as the automation's (TeaBot.reminder_subject).
+function duty_reminder_subject(talk_type, talk_title, csnjc, role, when, today_at){
   var row = {type: talk_type, title: talk_title, csnjc: csnjc === true};
+  var what = duty_reminder_what(talk_type, talk_title, csnjc, role);
+  var text = today_at ? 'TODAY! ' + what.charAt(0).toUpperCase() + what.slice(1) + ', ' + today_at : 'Reminder: ' + what + when;
   try {
-    return TeaBot.with_emoji(row, role, 'Reminder: ' + duty_reminder_what(talk_type, talk_title, csnjc, role) + when);
+    return TeaBot.with_emoji(row, role, text);
   } catch (e) {
     Logger.log('duty_reminder_subject: ' + e);
-    return 'Reminder: ' + duty_reminder_what(talk_type, talk_title, csnjc, role) + when;
+    return text;
   }
 }
 
@@ -220,6 +224,7 @@ function talkreminder(admin_email, talk_date, email_option, talk_date_name, cons
 
     console.log(relevant_talk['properties']['Date']['date']['start']);
     var talk_start_time = fmt_time_simple(new Date(relevant_talk['properties']['Date']['date']['start']));
+    var today_at = talk_date_name == "today" && talk_type !== 'Coffee Cleaning' ? Utilities.formatDate(new Date(relevant_talk['properties']['Date']['date']['start']), Session.getScriptTimeZone(), 'HH:mm') : '';
     var talk_end_time = fmt_time_simple(new Date(relevant_talk['properties']['Date']['date']['end']));
     var talk_start_date = fmt_date(new Date(relevant_talk['properties']['Date']['date']['start']));
     var talk_end_date = fmt_date(new Date(relevant_talk['properties']['Date']['date']['end']));
@@ -316,7 +321,7 @@ function talkreminder(admin_email, talk_date, email_option, talk_date_name, cons
       if  (email_list.length > 0 && talk_type !== 'Coffee Cleaning'){
         email_list = remind_through_bot(relevant_talk, 'tea', talk_date_name, to, {presenters: presenter_names, tea: tea_people_names});
         if (email_list.length > 0) {
-          send_email(email_list.join(","), duty_reminder_subject(talk_type, talk_title, talk_if_CSNJC, 'tea', " on " + talk_date_string), 
+          send_email(email_list.join(","), duty_reminder_subject(talk_type, talk_title, talk_if_CSNJC, 'tea', " on " + talk_date_string, today_at), 
             "Hi,\n\n" + 
             "This is a reminder for your " + duty_reminder_what(talk_type, talk_title, talk_if_CSNJC, 'tea') + " " + talk_date_name + ". \n\n=============\n\n" +
             "Title: " + talk_title + "\n" +
@@ -351,7 +356,7 @@ function talkreminder(admin_email, talk_date, email_option, talk_date_name, cons
         }
         if  (email_list.length > 0) email_list = remind_through_bot(relevant_talk, 'presenter', talk_date_name, to, {presenters: presenter_names, tea: tea_people_names});
         if  (email_list.length > 0){
-          send_email(email_list.join(","), duty_reminder_subject(talk_type, talk_title, talk_if_CSNJC, 'presenter', " on " + talk_date_string), 
+          send_email(email_list.join(","), duty_reminder_subject(talk_type, talk_title, talk_if_CSNJC, 'presenter', " on " + talk_date_string, today_at), 
             "Hi,\n\n" + 
             "This is a reminder for your talk " + talk_date_name + ". \n\n=============\n\n" +
             "Title: " + talk_title + "\n" +
@@ -387,7 +392,7 @@ function talkreminder(admin_email, talk_date, email_option, talk_date_name, cons
         if (talk_type == 'Coffee Cleaning' ) {
           /* add a special nudge if it's a Wednesday */ 
           var wed_special_text = "";
-          if (talk_date.getDay() == 3 && talk_name == "today"){
+          if (talk_date.getDay() == 3 && talk_date_name == "today"){
             wed_special_text = "It's also a Wednesday, so time for doing the weekly duties!"; 
           }
           /* send reminder */

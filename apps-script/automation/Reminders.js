@@ -86,7 +86,7 @@ function hhmm_before(date, minutes){
 function reminder_message(row, role, when, names, link, today, zoom){
   var coffee = row.type === 'Coffee Cleaning';
   var what = duty_label(row, role);
-  var subject = with_emoji(row, role, 'Reminder: ' + what.charAt(0).toLowerCase() + what.slice(1) + (coffee ? ' in the week of ' : ' on ') + fmt_day(row.start));
+  var subject = reminder_subject(row, role, when);
   var blocks = [];
   var m = talk_minutes(row);
   var jc = row.type === 'TNJC' || row.type === 'MLJC';
@@ -124,7 +124,23 @@ function reminder_message(row, role, when, names, link, today, zoom){
   else if (can_hand_on(row, role, today)) blocks.push('Can\'t make it? Press **Can\'t make it** on your tea page by **' + fmt_day(parse_iso_date(handon_deadline(row, role))) + '**, and the bot hands it to the next person in line (you keep your turn). After that, agree it with a colleague and hand it over with Swap.');
   else blocks.push('If you can\'t make it, agree it with a colleague and hand it over with Swap on your tea page.');
   if (link) blocks.push({link: 'Open my tea page', url: link});
-  return {subject: subject, blocks: blocks};
+  return {subject: subject, blocks: blocks, priority: same_day_reminder(row, when) ? 'high' : undefined};
+}
+
+// on the day of the duty itself; not coffee, whose reminder comes every day of its week
+function same_day_reminder(row, when){
+  return when === 'today' && row.type !== 'Coffee Cleaning';
+}
+
+// "🍵 Reminder: tea duty at the research talk on Mon 14 Dec 2026"; on the day itself "🍵 TODAY! Tea duty at the
+// research talk, 15:00" (and the email is marked important, send_mail priority)
+function reminder_subject(row, role, when){
+  var what = duty_label(row, role);
+  if (same_day_reminder(row, when)){
+    var at = row.start ? fmt_time(row.start) : '';
+    return with_emoji(row, role, 'TODAY! ' + what + (at && at !== '00:00' ? ', ' + at : ''));
+  }
+  return with_emoji(row, role, 'Reminder: ' + what.charAt(0).toLowerCase() + what.slice(1) + (row.type === 'Coffee Cleaning' ? ' in the week of ' : ' on ') + fmt_day(row.start));
 }
 
 // Called by the Cron Jobs (TeaBot.send_duty_reminder): page, the slot as they read it from the rota data; role and
@@ -142,7 +158,7 @@ function send_duty_reminder(page, role, when, to, names){
   var sent = [];
   mails.forEach(function(x){
     try {
-      send_mail(x.email, x.m.subject, x.m.blocks, ctx.constants, organiser ? {reply_to: organiser} : {});
+      send_mail(x.email, x.m.subject, x.m.blocks, ctx.constants, Object.assign(organiser ? {reply_to: organiser} : {}, x.m.priority ? {priority: x.m.priority} : {}));
       sent.push(x.email);
     } catch (err) {
       Logger.log('duty reminder to ' + x.email + ': ' + err);

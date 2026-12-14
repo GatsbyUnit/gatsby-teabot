@@ -12,6 +12,10 @@
 //
 // options.as: the email goes to the tsars in `to` as tsars (a rota type, a ROTAS key, a constants cell or 'tsar';
 // see tsar_title). It then opens with their title, "Hi TNJC Tsar," (tsar_greeting).
+// options.priority 'high': marked important (X-Priority 2, the step below the highest, and Importance: high, which is
+// Outlook's one raised level), for a duty on the same day. MailApp can't set headers, so it goes out through the Gmail
+// API; where that is not allowed (a script without a Gmail scope, e.g. the Cron Jobs calling this library) or fails,
+// it goes out as a normal email.
 
 function send_mail(to, subject, blocks, constants, options){
   options = options || {};
@@ -32,7 +36,55 @@ function send_mail(to, subject, blocks, constants, options){
   };
   if (options.reply_to) mail.replyTo = options.reply_to;
   if (options.cc) mail.cc = options.cc;
+  if (options.priority === 'high'){
+    try {
+      gmail_api('post', 'messages/send', {raw: Utilities.base64EncodeWebSafe(mime_message(mail, PRIORITY_HEADERS), Utilities.Charset.UTF_8)});
+      return;
+    } catch (err) {
+      Logger.log('priority mail through the Gmail API failed, sending it as a normal email: ' + err);
+    }
+  }
   MailApp.sendEmail(mail);
+}
+
+const PRIORITY_HEADERS = {'X-Priority': '2 (High)', 'Importance': 'high'};
+
+// The email of send_mail ({to, cc, replyTo, subject, body, htmlBody, name}) as a MIME message for the Gmail API:
+// both parts in base64, the subject and the sender's name as UTF-8 encoded words (emoji, accents).
+function mime_message(mail, headers){
+  var b64 = function(s){ return Utilities.base64Encode(s, Utilities.Charset.UTF_8).replace(/(.{76})/g, '$1\r\n'); };
+  var boundary = 'teabot-' + Utilities.getUuid();
+  var lines = ['From: ' + encoded_words(mail.name || 'Gatsby Tea Bot') + ' <' + bot_address() + '>', 'To: ' + mail.to];
+  if (mail.cc) lines.push('Cc: ' + mail.cc);
+  if (mail.replyTo) lines.push('Reply-To: ' + mail.replyTo);
+  lines.push('Subject: ' + encoded_words(mail.subject), 'MIME-Version: 1.0');
+  Object.keys(headers || {}).forEach(function(k){ lines.push(k + ': ' + headers[k]); });
+  lines.push('Content-Type: multipart/alternative; boundary="' + boundary + '"', '',
+    '--' + boundary, 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', b64(mail.body),
+    '--' + boundary, 'Content-Type: text/html; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', b64(mail.htmlBody),
+    '--' + boundary + '--', '');
+  return lines.join('\r\n');
+}
+
+// "=?UTF-8?B?…?=" words of at most 45 bytes of text each (75 characters a word, RFC 2047), split between characters
+function encoded_words(s){
+  var words = [], cur = '';
+  Array.from(String(s)).forEach(function(ch){
+    if (unescape(encodeURIComponent(cur + ch)).length > 45){ words.push(cur); cur = ''; }
+    cur += ch;
+  });
+  if (cur) words.push(cur);
+  return words.map(function(w){ return '=?UTF-8?B?' + Utilities.base64Encode(w, Utilities.Charset.UTF_8) + '?='; }).join('\r\n ');
+}
+
+// the bot's own address (the account the scripts run as), for the From line of a Gmail API message
+function bot_address(){
+  var props = PropertiesService.getScriptProperties();
+  var cached = props.getProperty('BOT_ADDRESS');
+  if (cached) return cached;
+  var address = gmail_api('get', 'profile').emailAddress;
+  props.setProperty('BOT_ADDRESS', address);
+  return address;
 }
 
 // ---- greeting the tsars ----

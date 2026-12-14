@@ -489,6 +489,37 @@ t('send_mail opens with the greeting for tsars, and leaves other emails as they 
   assert.ok(sent[1].body.startsWith('Done.'), sent[1].body);
   assert.ok(sent[2].body.startsWith('Cancelled.'), sent[2].body);
 });
+t('send_mail priority: marked important through the Gmail API, a normal email where that is refused', () => {
+  var sent = [], posted = [], saved = [get_settings, leave_url, gmail_api, Utilities.base64Encode, Utilities.Charset, Utilities.base64EncodeWebSafe];
+  get_settings = () => ({PAGE_URL: 'https://page/'}); leave_url = () => '';
+  Utilities.base64Encode = (x) => Buffer.from(x, 'utf8').toString('base64'); Utilities.Charset = {UTF_8: 'utf8'};
+  Utilities.base64EncodeWebSafe = (x) => Buffer.from(x, 'utf8').toString('base64url');
+  MailApp = {sendEmail: m => sent.push(m)};
+  __props = {};
+  var k = {admin_email: 'tsar@x'};
+  try {
+    gmail_api = (method, path, body) => { if (path === 'profile') return {emailAddress: 'bot@x'}; posted.push(body); return {id: 'm1'}; };
+    REAL.send_mail('lena@x', '🍵 TODAY! Tea duty at the research talk, 15:00', ['Tea by **14:55**.'], k, {priority: 'high', reply_to: 'tsar@x'});
+    REAL.send_mail('lena@x', 'Swap done', ['Done.'], k);
+    gmail_api = () => { throw new Error('Gmail said 403: insufficient scopes'); };
+    REAL.send_mail('nikolai@x', '🧪 TODAY! Giving the research talk, 15:00', ['Talk.'], k, {priority: 'high'});
+  } finally { get_settings = saved[0]; leave_url = saved[1]; gmail_api = saved[2]; Utilities.base64Encode = saved[3]; Utilities.Charset = saved[4]; Utilities.base64EncodeWebSafe = saved[5]; }
+  assert.strictEqual(posted.length, 1);
+  var mime = Buffer.from(posted[0].raw, 'base64url').toString('utf8');
+  var head = mime.split('\\r\\n\\r\\n')[0];
+  assert.ok(/^To: lena@x$/m.test(head) && /^Reply-To: tsar@x$/m.test(head) && /^X-Priority: 2 \\(High\\)$/m.test(head) && /^Importance: high$/m.test(head), head);
+  assert.ok(/^From: =\\?UTF-8\\?B\\?[A-Za-z0-9+\\/=]+\\?= <bot@x>$/m.test(head), head);
+  var words = head.match(/^Subject: ([\\s\\S]*?)\\r\\nMIME-Version/m)[1].split('\\r\\n ');
+  assert.ok(words.every(w => w.length <= 75), words.join(' | '));
+  assert.strictEqual(words.map(w => Buffer.from(w.slice(10, -2), 'base64').toString('utf8')).join(''), '[Gatsby Tea Bot] 🍵 TODAY! Tea duty at the research talk, 15:00');
+  var parts = mime.split(/--teabot-[^\\r\\n]*\\r\\n/).slice(1, 3).map(p => Buffer.from(p.split('\\r\\n\\r\\n')[1].replace(/\\r\\n/g, ''), 'base64').toString('utf8'));
+  assert.ok(parts[0].startsWith('Tea by 14:55.'), parts[0]);
+  assert.ok(parts[1].indexOf('<b>14:55</b>') >= 0 || parts[1].indexOf('<strong>14:55</strong>') >= 0, parts[1]);
+  assert.strictEqual(sent.length, 2);
+  assert.strictEqual(sent[0].subject, '[Gatsby Tea Bot] Swap done');
+  assert.strictEqual(sent[1].to, 'nikolai@x');
+  assert.strictEqual(sent[1].subject, '[Gatsby Tea Bot] 🧪 TODAY! Giving the research talk, 15:00');
+});
 // the Gatsby Rotas site (Site.js)
 var SITE_PAGE = '2444835e8eab46fa9a7c792877e09620';
 function site_page(){ return {id: SITE_PAGE, slug: 'tea-system', title: 'Tea', blocks: [
@@ -1945,7 +1976,9 @@ t('duty reminders: the duty named as on the tea page, the talk own times (not th
   assert.ok(tt.indexOf('Title') >= 0 && tt.indexOf('Spikes') >= 0 && tt.indexOf('Presenter') >= 0 && tt.indexOf('Join on Zoom <https://zoom/j>') >= 0, tt);
   assert.ok(tt.indexOf("by Fri 11 Dec 2026") >= 0 && tt.indexOf('Open my tea page: https://page/t') >= 0, tt);
   var pres = reminder_message(rt, 'presenter', 'today', names, '', '2026-12-14', '');
-  assert.strictEqual(pres.subject, '🧪 Reminder: giving the research talk on Mon 14 Dec 2026');
+  assert.strictEqual(pres.subject, '🧪 TODAY! Giving the research talk, 15:00');
+  assert.strictEqual(pres.priority, 'high');
+  assert.strictEqual(tea.priority, undefined);
   var pt = flat(pres);
   assert.ok(pt.indexOf('You are giving the research talk today: Mon 14 Dec 2026, 15:00–15:50.') >= 0 && pt.indexOf('Research talks last 50 minutes including questions: aim for about 40 minutes') >= 0, pt);
   assert.ok(pt.indexOf('agree it with a colleague and hand it over with Swap') >= 0 && pt.indexOf('Add your title') < 0, pt);
@@ -1957,12 +1990,14 @@ t('duty reminders: the duty named as on the tea page, the talk own times (not th
   assert.strictEqual(jm.subject, '🧠 Reminder: presenting at TNJC (CSNJC) on Tue 15 Dec 2026');
   assert.ok(flat(jm).indexOf('13:30–14:30') >= 0 && flat(jm).indexOf('Add the paper') >= 0 && flat(jm).indexOf('minutes including questions') < 0, flat(jm));
   var cx = reminder_message(row({type: 'Research Talk', title: 'Cancelled', start: rt.start, end: rt.end}), 'tea', 'today', names, '', '2026-12-14', '');
-  assert.ok(cx.subject.indexOf('tea duty (just tea: the talk is cancelled)') >= 0 && flat(cx).indexOf('15:00–16:00') >= 0 && flat(cx).indexOf('timer') < 0, flat(cx));
+  assert.strictEqual(cx.subject, '🍵 TODAY! Tea duty (just tea: the talk is cancelled), 15:00');
+  assert.ok(flat(cx).indexOf('15:00–16:00') >= 0 && flat(cx).indexOf('timer') < 0, flat(cx));
   var up = row({type: 'Research Talk', title: 'UPGRADE TALK: Ana', start: rt.start, end: rt.end});
   assert.ok(flat(reminder_message(up, 'presenter', 'next week', names, '', '2026-12-01', '')).indexOf('15:00–16:00') >= 0, 'an upgrade talk keeps its calendar times');
   var cf = row({type: 'Coffee Cleaning', start: new Date('2026-12-14'), end: new Date('2026-12-18'), description: '[Daily duties]\\n  - Clean the head'});
   var cm = reminder_message(cf, 'tea', 'today', {presenters: [], tea: ['Arpit']}, '', '2026-12-16', '');
   assert.strictEqual(cm.subject, '☕ Reminder: coffee cleaning in the week of Mon 14 Dec 2026');
+  assert.strictEqual(cm.priority, undefined);
   assert.ok(flat(cm).indexOf('You are on coffee cleaning this week: Mon 14 Dec 2026 – Fri 18 Dec 2026.') >= 0 && flat(cm).indexOf('DUTIES') >= 0 && flat(cm).indexOf('Clean the head') >= 0 && flat(cm).indexOf('Zoom') < 0, flat(cm));
 });
 t('autopilot: coffee duty email says confirmed and daily emails, not calendar', () => {
@@ -2436,10 +2471,13 @@ const trmGot = [trm.duty_reminder_subject('Research Talk', 'Spikes', false, 'tea
   trm.duty_reminder_subject('Research Talk', 'Spikes', false, 'presenter', ' on 14 Dec 2026'),
   trm.duty_reminder_subject('TNJC', '', true, 'presenter', ' on 14 Dec 2026'),
   trm.duty_reminder_subject('Coffee Cleaning', '', false, 'tea', ' in the week of 14 Dec 2026'),
-  trm.duty_reminder_what('Tea Talk', '', false, 'tea')];
+  trm.duty_reminder_what('Tea Talk', '', false, 'tea'),
+  trm.duty_reminder_subject('Research Talk', 'Spikes', false, 'tea', ' on 14 Dec 2026', '15:00'),
+  trm.duty_reminder_subject('TNJC', '', false, 'presenter', ' on 14 Dec 2026', '13:30')];
 const trmWant = ['🍵 Reminder: tea duty at the research talk on 14 Dec 2026', '🍵 Reminder: tea duty (just tea: the talk is cancelled) on 14 Dec 2026',
   '🧪 Reminder: giving the research talk on 14 Dec 2026', '🧠 Reminder: presenting at TNJC (CSNJC) on 14 Dec 2026',
-  '☕ Reminder: coffee cleaning in the week of 14 Dec 2026', 'tea duty at the tea talk'];
+  '☕ Reminder: coffee cleaning in the week of 14 Dec 2026', 'tea duty at the tea talk',
+  '🍵 TODAY! Tea duty at the research talk, 15:00', '🧠 TODAY! Presenting at TNJC, 13:30'];
 const trmFallback = vm.createContext({Logger: {log: () => {}}, TeaBot: {}});
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'cron-jobs', 'Utilities_TalkReminder.js'), 'utf8'), trmFallback);
 const trmOk = JSON.stringify(trmGot) === JSON.stringify(trmWant)
