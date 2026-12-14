@@ -29,7 +29,8 @@ function send_examples(){
     // 1. a swap through the tea page (sent to both people)
     send_mail(me, 'Swap done: ' + fmt_day(row.start) + ' TNJC', swap_done_blocks(row, 'presenter', other.name, person.name), constants);
     // 2. a calendar event was edited by hand, so the rota data was updated (sent to both people)
-    notify_swap_from_calendar(row, {Presenter: [other.id], Tea: []}, {Presenter: [person.id]}, ['"' + person.name.replace(/e/, '') + '" was read as ' + person.name + '.'], ctx);
+    notify_swap_from_calendar(row, {Presenter: [other.id], Tea: []}, {Presenter: [person.id]}, ['"' + person.name.replace(/e/, '') + '" was read as ' + person.name + '.'],
+                              calendar_edit_text({getLastUpdated: function(){ return new Date(2026, 10, 9, 10, 25); }}, 'TNJC: ' + person.name.replace(/e/, '')), ctx);
     // 3. the bot could not tell who a name means (sent to the tea tsar, organiser in cc)
     var f = finding(row, 'uncertain_match', 'The calendar says "TNJC: Sam", but the site says "TNJC: ' + person.name + '". I could not tell for sure who is meant: "Sam" could be Sam Smith or Sam Jones. Nothing was changed. Please record the right person on the site.', false);
     send_mail(me, 'Could not match a name in the TNJC calendar', digest_blocks([f], false, ctx.log.getUrl()), constants, {as: 'tsar'});

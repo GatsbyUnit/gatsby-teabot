@@ -291,8 +291,9 @@ function classify_difference(row, event, actual, expected, parsed, prev, fingerp
   if (guest){ row.guest = guest; row.presenter_ids = []; }
   res.fingerprint_after = notion_fingerprint(row);
   res.mismatch = null;
-  if (guest) notify_guest_from_calendar(row, old_ids.Presenter, ctx);
-  else notify_swap_from_calendar(row, old_ids, plan, notes, ctx);
+  var edit = calendar_edit_text(event, actual);
+  if (guest) notify_guest_from_calendar(row, old_ids.Presenter, edit, ctx);
+  else notify_swap_from_calendar(row, old_ids, plan, notes, edit, ctx);
   return res;
 }
 
@@ -569,7 +570,16 @@ function digest_blocks(list, watching, log_url){
   return blocks;
 }
 
-function notify_swap_from_calendar(row, old_ids, plan, notes, ctx){
+// what set a change off, for the people it moves: someone edited the slot's calendar event by hand. Google Calendar keeps
+// when, not who. Read before the bot touches the event in the same run (links, location), so the time is the hand edit's
+function calendar_edit_text(event, actual){
+  var at = null;
+  try { at = event.getLastUpdated(); } catch (err) {}
+  return 'Someone edited this slot\'s calendar event by hand' + (at ? ' on ' + fmt_day(at) + ' at ' + fmt_time(at) : '') + '; it now reads "' + actual + '".';
+}
+var NOT_WHO = 'The calendar does not record who made the edit.';
+
+function notify_swap_from_calendar(row, old_ids, plan, notes, edit, ctx){
   var admin = admin_email_for_type(row.type, ctx.constants);
   var involved = [];
   var table = [['Slot', fmt_day(row.start) + ', ' + row.type]];
@@ -581,23 +591,23 @@ function notify_swap_from_calendar(row, old_ids, plan, notes, ctx){
   });
   var to = emails_of(involved.filter(function(id, i, a){ return a.indexOf(id) === i; }), ctx.people);
   var blocks = [
-    'The calendar event for this slot was changed by hand, so the tea system now records the change too. This keeps the rota fair: whoever actually does the slot gets the credit.',
+    edit + ' The tea system now records the change too, so the rota stays fair: whoever actually does the slot gets the credit.',
     {table: table}
   ];
   if (notes.length) blocks.push(notes.join(' '));
-  blocks.push('If this is wrong, just reply to this email.');
+  blocks.push(NOT_WHO + ' If it is wrong, just reply to this email.');
   if (!to.length) blocks.push('Nobody involved has a registered email, so they were not told.');
   send_mail(to.length ? to.join(',') : admin, row.type + ' updated for ' + fmt_day(row.start), blocks, ctx.constants, {reply_to: admin, as: to.length ? undefined : row.type});
 }
 
-function notify_guest_from_calendar(row, bumped_ids, ctx){
+function notify_guest_from_calendar(row, bumped_ids, edit, ctx){
   var admin = admin_email_for_type(row.type, ctx.constants);
   if (!bumped_ids.length) return;   // nobody was presenting: whoever put the guest in the calendar knows
   var to = emails_of(bumped_ids, ctx.people);
   var blocks = [
-    'The calendar event for this slot was changed by hand: ' + row.guest + ' is presenting instead. You are no longer on this slot, so you keep your turn and will be scheduled again fairly.',
+    edit + ' So ' + row.guest + ' is presenting instead, and you are no longer on this slot. You keep your turn and will be scheduled again fairly.',
     {table: [['Slot', fmt_day(row.start) + ', ' + row.type], ['Presenter, before', mail_names(bumped_ids, ctx.people).join(', ')], ['Presenter, now', row.guest]]},
-    'If this is wrong, just reply to this email.'
+    NOT_WHO + ' If it is wrong, or you would like to know more, just reply to this email.'
   ];
   if (!to.length) blocks.push('They have no registered email, so they were not told.');
   send_mail(to.length ? to.join(',') : admin, 'Your ' + row.type + ' on ' + fmt_day(row.start) + ': ' + row.guest + ' is presenting instead', blocks, ctx.constants, {reply_to: admin, as: to.length ? undefined : row.type});
