@@ -315,7 +315,7 @@ function remove_off_calendar_events(ctx, today){
 }
 
 // Who a calendar title names, for the roles where it differs from the slot: {plan: {role: [ids]}, guest,
-// unsure: [...], unknown: [...], notes: [...]}. An unknown presenter is a guest speaker in guest_types.
+// unsure: [...], unknown: [...], notes: [...]}. An unknown presenter is a guest speaker (not on the rotas) in guest_types.
 function read_title_names(parsed, row, ctx, guest_types){
   var out = {plan: {}, guest: null, unsure: [], unknown: [], notes: []};
   Object.keys(parsed.roles).filter(function(role){
@@ -595,12 +595,12 @@ function notify_guest_from_calendar(row, bumped_ids, ctx){
   if (!bumped_ids.length) return;   // nobody was presenting: whoever put the guest in the calendar knows
   var to = emails_of(bumped_ids, ctx.people);
   var blocks = [
-    row.guest + ' is presenting in this slot as a guest speaker. You are no longer recorded as presenting here, so you keep your turn and will be scheduled again fairly.',
-    {table: [['Slot', fmt_day(row.start) + ', ' + row.type], ['Guest', row.guest]]},
+    'The calendar event for this slot was changed by hand: ' + row.guest + ' is presenting instead. You are no longer on this slot, so you keep your turn and will be scheduled again fairly.',
+    {table: [['Slot', fmt_day(row.start) + ', ' + row.type], ['Presenter, before', mail_names(bumped_ids, ctx.people).join(', ')], ['Presenter, now', row.guest]]},
     'If this is wrong, just reply to this email.'
   ];
   if (!to.length) blocks.push('They have no registered email, so they were not told.');
-  send_mail(to.length ? to.join(',') : admin, 'Guest speaker in your ' + row.type + ' slot on ' + fmt_day(row.start), blocks, ctx.constants, {reply_to: admin, as: to.length ? undefined : row.type});
+  send_mail(to.length ? to.join(',') : admin, 'Your ' + row.type + ' on ' + fmt_day(row.start) + ': ' + row.guest + ' is presenting instead', blocks, ctx.constants, {reply_to: admin, as: to.length ? undefined : row.type});
 }
 
 // Emails the tea tsar about a failed run (the TNJC organiser when there is none). Hourly jobs pass a threshold so that a one-off network

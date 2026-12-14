@@ -6,7 +6,9 @@ const ALL_TYPES = ['TNJC', 'MLJC', 'Coffee Cleaning', 'Research Talk', 'Tea Talk
 const PRESENTER_TYPES = ['Research Talk', 'Tea Talk', 'MLJC', 'TNJC'];
 // slots with someone on tea duty; not a leaving tea: everyone brings something
 const TEA_TYPES = ['Research Talk', 'Tea Talk', 'Just Tea', 'External Seminar', 'Coffee Cleaning'];
-const GUEST_TYPES = ['TNJC', 'MLJC'];
+// a presenter typed into one of these slots' calendar events who is not on the People list (a guest, an intern) is
+// recorded as a speaker not on the rotas (Guest speaker field); whoever was presenting comes off and keeps their turn
+const GUEST_TYPES = PRESENTER_TYPES;
 // rotas that are not on the gatsby.tea calendar (coffee: the people on duty get an email every day of their week
 // instead, and the site shows who is on); the bot removes the calendar events of their upcoming slots
 const OFF_CALENDAR_TYPES = ['Coffee Cleaning'];
